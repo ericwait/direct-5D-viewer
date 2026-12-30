@@ -14,6 +14,7 @@ Built around a native **C++20 / DirectX 11** rendering library (`D3dLib`) decoup
 - **3D Polygon & Label Overlays**: Render segmentation meshes (solid or wireframe), per-object labels, dynamic scale bars, orientation widgets, and ray-cast polygon picking.
 - **Live Shader Hot-Reload**: Automatically detects HLSL changes on disk and recompiles shaders live, with safe fallback shaders on compile error.
 - **MATLAB & Standalone Frontends**: Control every aspect of the viewer programmatically from MATLAB via MEX commands or run `StandaloneApp` directly.
+- **Zero-Global Multi-Viewer Core**: All engine and window state is encapsulated in `ViewerContext` and `WindowContext`, allowing multiple viewer instances to coexist in a single process.
 - **GDI-Free Font & Capture Pipeline**: Uses `stb_truetype` for text atlas baking and `stb_image_write` for offscreen PNG capture over a `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` swap chain.
 
 ## Repository Layout
