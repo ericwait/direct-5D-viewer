@@ -62,10 +62,13 @@ protected:
 	// Overloaded to change the way transforms get passed to the vertex shader
 	virtual DirectX::XMMATRIX computeLocalToWorld(DirectX::XMMATRIX parentToWorld){return parentToWorld;}
 
-private:
-	MeshPrimitive():layout(VertexLayout::Types::P){}
+	// Default construction leaves every resource handle empty so a mesh can exist
+	// (and be destroyed) without a renderer, e.g. for headless geometry tests.
+	MeshPrimitive()
+		: renderer(NULL), numFaces(0), numVerts(0), vertShaderIdx(-1),
+		layout(VertexLayout::Types::P), vertexBuffer(NULL), indexBuffer(NULL)
+	{}
 
-protected:
 
 	Renderer* renderer;
 

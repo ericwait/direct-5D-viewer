@@ -36,6 +36,13 @@ set(Shaders_DIR ${D3dLib_DIR}/Shaders)
 add_subdirectory(src/c/D3dLib)
 add_subdirectory(src/c/Standalone)
 
+# Headless unit tests (CTest). include(CTest) defines BUILD_TESTING (default ON)
+# and calls enable_testing().
+include(CTest)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
+
 find_package(Matlab)
 if(Matlab_FOUND)
     add_subdirectory(src/c/Mex)
