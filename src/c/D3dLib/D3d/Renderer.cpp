@@ -26,16 +26,19 @@
 #include "Global/ErrorMsg.h"
 
 #include <d3dcompiler.h>
-#include <Windows.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
 #include <set>
 #include <map>
 #include <regex>
 #include <string>
 #include <fstream>
+#include <system_error>
 
 const std::string SHADER_DIR = "Shaders";
 const float Renderer::cornerVolumeDist = 1.75f;
@@ -109,7 +112,7 @@ Renderer::~Renderer()
 	releaseDevice();
 }
 
-HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd)
+HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle)
 {
 	dllRoot = rootDir;
 
@@ -126,7 +129,7 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd)
 	if (FAILED(hr))
 		return hr;
 
-	hr = initRenderTargets(hwnd);
+	hr = initRenderTargets(nativeWindowHandle);
 	if (FAILED(hr))
 		return hr;
 
@@ -217,8 +220,10 @@ void Renderer::releaseDevice()
 	SAFE_RELEASE(renderContext);
 }
 
-HRESULT Renderer::initRenderTargets(HWND hwnd)
+HRESULT Renderer::initRenderTargets(void* nativeWindowHandle)
 {
+	HWND hwnd = static_cast<HWND>(nativeWindowHandle);
+
 	Vec<int> size = getViewportSize(TargetChains::Screen);
 	renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT] = std::make_shared<SwapChainTarget>(this, hwnd, size.x, size.y);
 	renderChains[TargetChains::Capture][RenderTargetTypes::DefaultRT] = std::make_shared<ReadbackRenderTarget>(this, size.x, size.y);
@@ -383,17 +388,14 @@ std::string makeVariableString(const std::map<std::string, std::string>& variabl
 	return strOut;
 }
 
-FILETIME getFileUpdateTime(const std::string& filePath)
+// Last write time of a file, or the earliest representable time if it is missing
+// or unreadable (so such a file never looks newer than a registered shader).
+static std::filesystem::file_time_type getFileUpdateTime(const std::string& filePath)
 {
-	FILETIME lastUpdate = {0};
-
-	HANDLE hFile = CreateFile(filePath.c_str(), GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-	if ( hFile == INVALID_HANDLE_VALUE )
-		return lastUpdate;
-
-	GetFileTime(hFile, NULL, NULL, &lastUpdate);
-
-	CloseHandle(hFile);
+	std::error_code ec;
+	const std::filesystem::file_time_type lastUpdate = std::filesystem::last_write_time(std::filesystem::path(filePath), ec);
+	if ( ec )
+		return (std::filesystem::file_time_type::min)();
 
 	return lastUpdate;
 }
@@ -543,9 +545,9 @@ int Renderer::updateRegisteredShaders()
 	for ( int i = 0; i < vertexShaderRegistry.size(); ++i )
 	{
 		std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + vertexShaderRegistry[i].filename + ".hlsl";
-		FILETIME updateTime = getFileUpdateTime(shaderPath);
+		const std::filesystem::file_time_type updateTime = getFileUpdateTime(shaderPath);
 
-		if ( CompareFileTime(&vertexShaderRegistry[i].update,&updateTime) >= 0 )
+		if ( vertexShaderRegistry[i].update >= updateTime )
 			continue;
 
 		updateVertexShader(i);
@@ -558,9 +560,9 @@ int Renderer::updateRegisteredShaders()
 	for ( int i = 0; i < pixelShaderRegistry.size(); ++i )
 	{
 		std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + pixelShaderRegistry[i].filename + ".hlsl";
-		FILETIME updateTime = getFileUpdateTime(shaderPath);
+		const std::filesystem::file_time_type updateTime = getFileUpdateTime(shaderPath);
 
-		if ( CompareFileTime(&pixelShaderRegistry[i].update,&updateTime) >= 0 )
+		if ( pixelShaderRegistry[i].update >= updateTime )
 			continue;
 
 		updatePixelShader(i);
@@ -717,21 +719,21 @@ void Renderer::renderUpdate()
 
 void Renderer::renderAll(TargetChains renderChain)
 {
-	UINT64 frameTime = GetTimeMs64();
+	uint64_t frameTime = GetTimeMs64();
 	//rootScene->updateRenderableList();
 
-	UINT64 startTime = GetTimeMs64();
+	uint64_t startTime = GetTimeMs64();
 	startRender(renderChain);
 	startTimes[curTimeIdx] = GetTimeMs64()-startTime;
 
-	UINT64 preTime = GetTimeMs64();
+	uint64_t preTime = GetTimeMs64();
 	renderBackground(renderChain);
 	preTimes[curTimeIdx] = GetTimeMs64()-preTime;
 
 	// Clear depth target before rendering polygons and volume data
 	clearDepthTarget(renderChain, DepthTargetTypes::DefaultDT, 1.0f);
 
-	UINT64 mainTime = GetTimeMs64();
+	uint64_t mainTime = GetTimeMs64();
 	renderPolygons(renderChain);
 	renderVolume(renderChain);
 	mainTimes[curTimeIdx] = GetTimeMs64()-mainTime;
@@ -739,15 +741,15 @@ void Renderer::renderAll(TargetChains renderChain)
 	// And again before rendering the widget
 	clearDepthTarget(renderChain, DepthTargetTypes::DefaultDT, 1.0f);
 
-	UINT64 postTime = GetTimeMs64();
+	uint64_t postTime = GetTimeMs64();
 	renderWidget(renderChain);
 	postTimes[curTimeIdx] = GetTimeMs64()-postTime;
 
-	UINT64 gdiTime = GetTimeMs64();
+	uint64_t gdiTime = GetTimeMs64();
 	renderTextOverlays(renderChain);
 	gdiTimes[curTimeIdx] = GetTimeMs64()-gdiTime;
 
-	UINT64 endTime = GetTimeMs64();
+	uint64_t endTime = GetTimeMs64();
 	endRender(renderChain);
 	endTimes[curTimeIdx] = GetTimeMs64()-endTime;
 
@@ -1061,8 +1063,14 @@ ID3DBlob* Renderer::compileShaderFile(const std::string& filename, const std::st
 	{
 		if (errBlob != NULL)
 		{
-			std::string errTitle = "Shader Compile Error: " + filename;
-			MessageBoxA(NULL, (LPCSTR)errBlob->GetBufferPointer(), errTitle.c_str(), MB_OK | MB_ICONERROR);
+			// The blob is a null-terminated string, but do not rely on the terminator
+			std::string errText(static_cast<const char*>(errBlob->GetBufferPointer()), errBlob->GetBufferSize());
+			while ( !errText.empty() && (errText.back() == '\0' || errText.back() == '\n' || errText.back() == '\r') )
+				errText.pop_back();
+
+			const std::string errMsg = "Shader Compile Error: " + filename + ": " + errText;
+			std::fprintf(stderr, "%s\n", errMsg.c_str());
+			sendErrMessage(context, errMsg);
 		}
 
 		SAFE_RELEASE(errBlob);
@@ -1250,13 +1258,13 @@ void Renderer::renderFrameNum(TargetChains chain)
 
 void Renderer::renderFPS(TargetChains chain)
 {
-	UINT64 totalTimes = 0;
-	UINT64 startTime  = 0;
-	UINT64 preTime	  = 0;
-	UINT64 mainTime   = 0;
-	UINT64 postTime  = 0;
-	UINT64 gdiTime   = 0;
-	UINT64 endTime   = 0;
+	uint64_t totalTimes = 0;
+	uint64_t startTime  = 0;
+	uint64_t preTime	  = 0;
+	uint64_t mainTime   = 0;
+	uint64_t postTime  = 0;
+	uint64_t gdiTime   = 0;
+	uint64_t endTime   = 0;
 
 	double avgFrame = 0;
 	double avgStart = 0;
@@ -1377,8 +1385,10 @@ void Renderer::setPixelShaderConsts(ID3D11Buffer* buffer)
 	renderContext->PSSetConstantBuffers(1,1,&buffer);
 }
 
-IDXGISwapChain1* Renderer::createSwapChain(HWND hWnd, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags)
+IDXGISwapChain1* Renderer::createSwapChain(void* nativeWindowHandle, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags)
 {
+	HWND hWnd = static_cast<HWND>(nativeWindowHandle);
+
 	//Swap chain descriptor
 	DXGI_SWAP_CHAIN_DESC1 swapDesc;
 	ZeroMemory(&swapDesc, sizeof(swapDesc));

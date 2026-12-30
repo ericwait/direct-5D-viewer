@@ -13,8 +13,6 @@
 #include <vector>
 #include <string>
 
-#include <Windows.h>
-
 class RtnMessage
 {
 public:
@@ -24,7 +22,7 @@ public:
 		message = "";
 		val1 = 0;
 		val2 = 0;
-		aray = NULL;
+		aray = nullptr;
 	}
 
 
@@ -46,8 +44,8 @@ public:
 	void addMessage(std::string command, std::string message);
 	void addMessage(std::string command, std::string message, double val);
 	void addMessage(std::string command,std::string message,double val1,double val2,unsigned char* aray);
-	void addErrorMessage(HRESULT hr);
-	void addErrorMessage(std::string message);
+	// code is reported to the client as the error's numeric value (val1)
+	void addErrorMessage(const std::string& message, double code = -1.0);
 	size_t size() const;
 	bool isempty() const;
 	bool hasError() const;

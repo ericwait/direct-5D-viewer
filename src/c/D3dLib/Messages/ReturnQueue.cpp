@@ -8,7 +8,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "Messages/ReturnQueue.h"
-#include "comdef.h"
 #include <stdexcept>
 
 ReturnQueue::ReturnQueue()
@@ -128,27 +127,12 @@ void ReturnQueue::addMessage(std::string command,std::string message,double val1
 	addMessage(msg);
 }
 
-void ReturnQueue::addErrorMessage(HRESULT hr)
-{
-	_com_error err(hr);
-	LPCTSTR errMsg = err.ErrorMessage();
-
-	RtnMessage msgIn;
-	msgIn.command = "error";
-	msgIn.message = errMsg;
-	msgIn.val1 = hr;
-
-	std::lock_guard<std::mutex> lock(queueMutex);
-	messages.push(msgIn);
-	errorExist = true;
-}
-
-void ReturnQueue::addErrorMessage(std::string message)
+void ReturnQueue::addErrorMessage(const std::string& message, double code)
 {
 	RtnMessage msgIn;
 	msgIn.command = "error";
 	msgIn.message = message;
-	msgIn.val1 = -1.0;
+	msgIn.val1 = code;
 
 	std::lock_guard<std::mutex> lock(queueMutex);
 	messages.push(msgIn);

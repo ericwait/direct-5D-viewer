@@ -13,7 +13,36 @@
 #include "D3d/Renderer.h"
 #include "D3d/SceneNode.h"
 
+#include <string>
+
+#ifdef _WIN32
 #include <comdef.h>
+#endif
+
+namespace
+{
+	// The only place a platform error code is turned into text
+	std::string describeErrorCode(long code)
+	{
+#ifdef _WIN32
+		_com_error err(static_cast<HRESULT>(code));
+		const TCHAR* errMsg = err.ErrorMessage();
+		if ( errMsg == nullptr )
+			return std::string();
+
+#ifdef UNICODE
+		std::string narrow;
+		for ( const TCHAR* c = errMsg; *c != 0; ++c )
+			narrow += (*c < 0x80) ? static_cast<char>(*c) : '?';
+		return narrow;
+#else
+		return std::string(errMsg);
+#endif
+#else
+		return "Error code " + std::to_string(code);
+#endif
+	}
+}
 
 // Defined here (not defaulted in the header) so the unique_ptr members can be
 // declared against forward-declared types.
@@ -24,7 +53,7 @@ ViewerContext::~ViewerContext()
 	shutdownRenderResources();
 }
 
-long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* hwnd)
+long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle)
 {
 	// Never stack a second renderer on top of a live one
 	shutdownRenderResources();
@@ -34,7 +63,7 @@ long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> vie
 	Vec<float> up = Vec<float>(0.0f, 1.0f, 0.0f);
 
 	renderer = std::make_unique<Renderer>(this);
-	HRESULT hr = renderer->init(rootDir, viewportSize, (HWND)hwnd);
+	HRESULT hr = renderer->init(rootDir, viewportSize, nativeWindowHandle);
 	if ( FAILED(hr) )
 		return hr;
 
@@ -69,14 +98,11 @@ void ViewerContext::addErrorMessage(const std::string& message, const char* file
 	msgQueueToMex.addErrorMessage(msg);
 }
 
-void ViewerContext::addHrErrorMessage(HRESULT hr, const char* file, int line)
+void ViewerContext::addHrErrorMessage(long code, const char* file, int line)
 {
-	_com_error err(hr);
-	LPCTSTR errMsg = err.ErrorMessage();
-
-	std::string msg = (errMsg != nullptr) ? errMsg : "";
+	std::string msg = describeErrorCode(code);
 	msg += " With val: ";
-	msg += std::to_string(static_cast<long>(hr));
+	msg += std::to_string(code);
 	msg += " In file:";
 	msg += (file != nullptr) ? file : "<unknown>";
 	msg += " line ";

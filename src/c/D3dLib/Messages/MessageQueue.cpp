@@ -1,46 +1,56 @@
 #include "Messages/MessageQueue.h"
 #include "Global/Defines.h"
 
-#include "comdef.h"
-
-#include <string>
-#include <iostream>
-#include <thread>
+#include <utility>
 
 
 MessageQueue::MessageQueue(bool waitAllowed)
-	: wakeEvent(NULL), queueOpen(false), waitAllowed(waitAllowed), failed(false), inFlight(0)
+	: queueOpen(false), waitAllowed(waitAllowed), failed(false), inFlight(0)
 {
-	wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
 }
 
 MessageQueue::~MessageQueue()
 {
 	clear();
+}
 
-	if (wakeEvent != NULL)
+void MessageQueue::setWakeCallback(std::function<void()> cb)
+{
+	// Swap under the lock, but let the previous callback (and whatever it
+	// captured) be destroyed after the lock is released.
 	{
-		CloseHandle(wakeEvent);
-		wakeEvent = NULL;
+		std::lock_guard<std::mutex> lock(mutex);
+		onWake.swap(cb);
 	}
+}
+
+std::function<void()> MessageQueue::copyWakeCallback() const
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return onWake;
 }
 
 void MessageQueue::open()
 {
+	std::function<void()> wake;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		queueOpen = true;
 		failed = false;
+		wake = onWake;
 	}
-	if (wakeEvent != NULL)
-		SetEvent(wakeEvent);
+
+	if ( wake )
+		wake();
 }
 
 void MessageQueue::close()
 {
+	std::function<void()> wake;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		queueOpen = false;
+		wake = onWake;
 		while ( !messages.empty() )
 		{
 			Message* nextMessage = messages.front();
@@ -48,26 +58,39 @@ void MessageQueue::close()
 			delete nextMessage;
 		}
 	}
-	if (wakeEvent != NULL)
-		SetEvent(wakeEvent);
+
 	cv.notify_all();
+
+	if ( wake )
+		wake();
 }
 
 bool MessageQueue::pushMessage(Message* newMessage, bool forceWait)
 {
-	std::unique_lock<std::mutex> lock(mutex);
+	std::function<void()> wake;
+	bool wasOpen = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
 
-	failed = false;
-	messages.push(newMessage);
+		failed = false;
+		messages.push(newMessage);
 
-	if (wakeEvent != NULL)
-		SetEvent(wakeEvent);
+		wasOpen = queueOpen;
+		wake = onWake;
+	}
 
-	if ( !queueOpen )
+	// Never invoked while holding the lock: the callback may re-enter the queue
+	if ( wake )
+		wake();
+
+	if ( !wasOpen )
 		return false;
 
 	if ( waitAllowed && forceWait )
 	{
+		// The predicate covers a message that was already processed (or a queue
+		// that was closed) while the lock was released above.
+		std::unique_lock<std::mutex> lock(mutex);
 		cv.wait(lock, [this]() {
 			return failed || !queueOpen || (messages.empty() && inFlight == 0);
 		});

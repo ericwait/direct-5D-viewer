@@ -1,7 +1,6 @@
 #pragma once
 
 #include <string>
-#include <Windows.h>
 
 class ViewerContext;
 
@@ -12,5 +11,8 @@ class ViewerContext;
 
 void errMessage(ViewerContext& ctx, const std::string& message, const char* file, int line);
 void errMessage(ViewerContext* ctx, const std::string& message, const char* file, int line);
-void hrErrMessage(ViewerContext& ctx, HRESULT hr, const char* file, int line);
-void hrErrMessage(ViewerContext* ctx, HRESULT hr, const char* file, int line);
+
+// code is a platform error code (an HRESULT on Windows), passed as a plain long
+// so this header needs no OS headers.
+void hrErrMessage(ViewerContext& ctx, long code, const char* file, int line);
+void hrErrMessage(ViewerContext* ctx, long code, const char* file, int line);

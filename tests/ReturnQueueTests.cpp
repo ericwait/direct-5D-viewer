@@ -158,15 +158,22 @@ TEST_CASE(ReturnQueue, ErrorMessagesCarryTextAndCode)
 	CHECK_EQ(msg.message, std::string("bad texture"));
 	CHECK_EQ(msg.val1, -1.0);
 
-	// HRESULT overload records the code and a non-empty system description
+	// An explicit code is reported alongside the text
 	queue.clear();
-	queue.addErrorMessage(E_OUTOFMEMORY);
+	const double outOfMemory = -2147024882.0;	// E_OUTOFMEMORY as a plain number
+	queue.addErrorMessage(std::string("out of memory"), outOfMemory);
 	CHECK(queue.hasError());
 
 	msg = queue.getNextMessage();
 	CHECK_EQ(msg.command, std::string("error"));
-	CHECK(!msg.message.empty());
-	CHECK_EQ(msg.val1, static_cast<double>(E_OUTOFMEMORY));
+	CHECK_EQ(msg.message, std::string("out of memory"));
+	CHECK_EQ(msg.val1, outOfMemory);
+
+	// A string literal with a code resolves to the same overload
+	queue.addErrorMessage("device lost", 7.0);
+	msg = queue.getNextMessage();
+	CHECK_EQ(msg.message, std::string("device lost"));
+	CHECK_EQ(msg.val1, 7.0);
 }
 
 TEST_CASE(ReturnQueue, ErrorFlagPersistsUntilQueueDrainsPastError)

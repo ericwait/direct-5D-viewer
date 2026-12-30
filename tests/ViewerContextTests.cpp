@@ -113,7 +113,24 @@ TEST_CASE(ViewerContext, TwoContextsHaveDistinctQueues)
 
 	CHECK(&a.msgQueueToDirectX != &b.msgQueueToDirectX);
 	CHECK(&a.msgQueueToMex != &b.msgQueueToMex);
-	CHECK(a.msgQueueToDirectX.getWakeEvent() != b.msgQueueToDirectX.getWakeEvent());
+
+	// Each queue notifies only its own wake callback
+	std::atomic<int> wakesA{0};
+	std::atomic<int> wakesB{0};
+	a.msgQueueToDirectX.setWakeCallback([&wakesA]() { ++wakesA; });
+	b.msgQueueToDirectX.setWakeCallback([&wakesB]() { ++wakesB; });
+
+	a.msgQueueToDirectX.open();
+	CHECK_EQ(wakesA.load(), 1);
+	CHECK_EQ(wakesB.load(), 0);
+
+	b.msgQueueToDirectX.open();
+	b.msgQueueToDirectX.close();
+	CHECK_EQ(wakesA.load(), 1);
+	CHECK_EQ(wakesB.load(), 2);
+
+	a.msgQueueToDirectX.setWakeCallback(nullptr);
+	b.msgQueueToDirectX.setWakeCallback(nullptr);
 }
 
 TEST_CASE(ViewerContext, MessageQueuesAreIsolated)

@@ -23,6 +23,7 @@
 #include "Messages/MessageHelpers.h"
 
 #include <chrono>
+#include <memory>
 #include <thread>
 
 const float numAngles = 720.0f;
@@ -542,6 +543,58 @@ void updateCapture(WindowContext& winCtx)
 }
 } // namespace
 
+namespace
+{
+	// Win32 auto-reset event the render loop sleeps on.
+	struct WakeEvent
+	{
+		WakeEvent() : handle(CreateEvent(NULL, FALSE, FALSE, NULL)) {}
+		~WakeEvent() { if ( handle != NULL ) CloseHandle(handle); }
+
+		WakeEvent(const WakeEvent&) = delete;
+		WakeEvent& operator=(const WakeEvent&) = delete;
+
+		HANDLE handle;
+	};
+
+	// Scope guard tying the queue's wake callback to the event's lifetime: on
+	// every exit path (including exceptions) the callback is unregistered
+	// first and only then is the event handle closed.
+	//
+	// The queue invokes a copy of the callback outside its lock, so a producer
+	// thread can still be inside the callback just after it is unregistered.
+	// The callback therefore shares ownership of the event, which keeps the
+	// handle open until that last in-flight call has returned.
+	class WakeCallbackGuard
+	{
+	public:
+		explicit WakeCallbackGuard(MessageQueue& queue)
+			: queue(queue), wakeEvent(std::make_shared<WakeEvent>())
+		{
+			if ( wakeEvent->handle != NULL )
+			{
+				std::shared_ptr<WakeEvent> shared = wakeEvent;
+				queue.setWakeCallback([shared]() { SetEvent(shared->handle); });
+			}
+		}
+
+		~WakeCallbackGuard()
+		{
+			queue.setWakeCallback(nullptr);
+			// wakeEvent is released (CloseHandle) after this body, as a member
+		}
+
+		WakeCallbackGuard(const WakeCallbackGuard&) = delete;
+		WakeCallbackGuard& operator=(const WakeCallbackGuard&) = delete;
+
+		HANDLE handle() const { return wakeEvent->handle; }
+
+	private:
+		MessageQueue& queue;
+		std::shared_ptr<WakeEvent> wakeEvent;
+	};
+}
+
 // lpParam is a WindowContext* (non-owning). The caller keeps it, and the
 // ViewerContext it points at, alive until this function returns.
 DWORD WINAPI messageLoop(LPVOID lpParam)
@@ -585,6 +638,12 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 	{
 		Renderer* renderer = viewer.renderer.get();
 		const HANDLE termEvent = winCtx.termEvent;
+
+		// The queue itself is portable; this thread supplies the Win32 event it
+		// sleeps on. Registered before open() so no wake-up can be missed, and
+		// unregistered by the guard before the handle is closed.
+		WakeCallbackGuard wakeGuard(viewer.msgQueueToDirectX);
+		const HANDLE wakeEvent = wakeGuard.handle();
 
 		viewer.msgQueueToDirectX.open();
 		viewer.rendererInit = true;
@@ -633,11 +692,13 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 					DWORD handleCount = 0;
 					if (termEvent != NULL)
 						waitHandles[handleCount++] = termEvent;
-					HANDLE wakeEvent = viewer.msgQueueToDirectX.getWakeEvent();
 					if (wakeEvent != NULL)
 						waitHandles[handleCount++] = wakeEvent;
 
 					DWORD timeoutMs = viewer.updateShaders ? 250 : INFINITE;
+					// Without a wake event new queue messages can only be found by polling
+					if (wakeEvent == NULL)
+						timeoutMs = 10;
 					MsgWaitForMultipleObjects(handleCount, waitHandles, FALSE, timeoutMs, QS_ALLINPUT);
 					termWait = (termEvent != NULL) ? WaitForSingleObject(termEvent, 0) : WAIT_TIMEOUT;
 				}

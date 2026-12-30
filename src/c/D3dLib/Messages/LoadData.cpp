@@ -8,8 +8,6 @@
 #include "Messages/QueuePolygon.h"
 #include "Messages/MessageQueue.h"
 
-#include <Windows.h>
-
 #include <set>
 #include <vector>
 #include <memory>
@@ -56,10 +54,10 @@ std::shared_ptr<MeshPrimitive> createPolygonMesh(ViewerContext& ctx, double* fac
 }
 
 
-HRESULT createBorder(ViewerContext& ctx, Vec<float> scale)
+bool createBorder(ViewerContext& ctx, Vec<float> scale)
 {
 	if ( !ctx.renderer )
-		return E_FAIL;
+		return false;
 
 	std::vector<Vec<float>> vertices;
 	std::vector<Vec<unsigned int>> faces;
@@ -132,7 +130,7 @@ HRESULT createBorder(ViewerContext& ctx, Vec<float> scale)
 	borderNode->setLightOn(false);
 	ctx.renderer->attachToRootScene(borderNode, Renderer::Pre, 0);
 
-	return S_OK;
+	return true;
 }
 
 void clearAllTextures(ViewerContext& ctx, GraphicObjectTypes type)
@@ -143,10 +141,10 @@ void clearAllTextures(ViewerContext& ctx, GraphicObjectTypes type)
 	ctx.renderer->removeSceneObjects(type);
 }
 
-HRESULT initVolume(ViewerContext& ctx, int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor)
+bool initVolume(ViewerContext& ctx, int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor)
 {
 	if ( !ctx.renderer )
-		return E_FAIL;
+		return false;
 
 	// Setup volume information
 	ctx.renderer->initVolumeInfo(numFrames, numChannels, dims, physicalSize, columnMajor);
@@ -154,15 +152,14 @@ HRESULT initVolume(ViewerContext& ctx, int numFrames, int numChannels, Vec<size_
 	// Delete old border volumes if they exist
 	ctx.renderer->removeSceneObjects(GraphicObjectTypes::Border);
 
-	HRESULT hr = createBorder(ctx, physicalSize/physicalSize.maxValue());
-	if ( FAILED(hr) )
-		return hr;
+	if ( !createBorder(ctx, physicalSize/physicalSize.maxValue()) )
+		return false;
 
 	// Clear out old texture graphic object nodes
 	for ( int i=GraphicObjectTypes::OriginalVolume; i < GraphicObjectTypes::NumGO; ++i )
 		clearAllTextures(ctx, (GraphicObjectTypes)i);
 
-	return S_OK;
+	return true;
 }
 
 void clearTextureFrame(ViewerContext& ctx, int frame, GraphicObjectTypes typ)
@@ -175,32 +172,34 @@ void clearTextureFrame(ViewerContext& ctx, int frame, GraphicObjectTypes typ)
 		delete node;
 }
 
-HRESULT loadTextureFrame(ViewerContext& ctx, GraphicObjectTypes typ, int frame, unsigned char* image)
+bool loadTextureFrame(ViewerContext& ctx, GraphicObjectTypes typ, int frame, unsigned char* image)
 {
 	if ( !ctx.renderer )
-		return E_FAIL;
+		return false;
 
 	clearTextureFrame(ctx, frame, typ);
 
 	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
-	if ( info == NULL )
-		return S_FALSE;
+	if ( info == nullptr )
+		return false;
 
 	GraphicObjectNode* volumeNode = info->createNode(typ, frame, image);
 
 	ctx.renderer->attachToRootScene(volumeNode, Renderer::Section::Main, frame);
 
-	return S_OK;
+	return true;
 }
 
-HRESULT loadVolumeTexture(ViewerContext& ctx, unsigned char* image, GraphicObjectTypes typ)
+bool loadVolumeTexture(ViewerContext& ctx, unsigned char* image, GraphicObjectTypes typ)
 {
 	if ( !ctx.renderer )
-		return E_FAIL;
+		return false;
 
 	clearAllTextures(ctx, typ);
 
 	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
+	if ( info == nullptr )
+		return false;
 
 	int numFrames = info->getFrames();
 	int numChannels = info->getChannels();
@@ -214,7 +213,7 @@ HRESULT loadVolumeTexture(ViewerContext& ctx, unsigned char* image, GraphicObjec
 		ctx.renderer->attachToRootScene(volumeNode, Renderer::Section::Main, i);
 	}
 
-	return S_OK;
+	return true;
 }
 
 void attachWidget(ViewerContext& ctx, double* arrowFaces, size_t numArrowFaces, double* arrowVerts, size_t numArrowVerts, double* arrowNorms, size_t numArrowNorms,

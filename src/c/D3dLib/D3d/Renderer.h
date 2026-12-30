@@ -16,6 +16,8 @@
 
 #include <Eigen/Dense>
 
+#include <cstdint>
+#include <filesystem>
 #include <vector>
 #include <map>
 #include <string>
@@ -110,7 +112,9 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Class setup including getters and setters
 //////////////////////////////////////////////////////////////////////////
-	HRESULT init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd = nullptr);
+	// nativeWindowHandle is the platform's opaque window handle (an HWND on
+	// Windows). Null creates a windowless composition swap chain.
+	HRESULT init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle = nullptr);
 
 //Setters
 	void setRendering(bool rendering){isRendering = rendering;}
@@ -217,7 +221,7 @@ public:
 	HRESULT lockBuffer(ID3D11Buffer* buffer, D3D11_MAP mapType, D3D11_MAPPED_SUBRESOURCE& outResource);
 	void releaseBuffer(ID3D11Buffer* buffer);
 
-	IDXGISwapChain1* createSwapChain(HWND hWnd, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags);
+	IDXGISwapChain1* createSwapChain(void* nativeWindowHandle, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags);
 
 	ID3D11SamplerState* createSamplerState(InterpTypes interpType);
 	ID3D11ShaderResourceView* createShaderResourceView(ID3D11Resource* textureResource);
@@ -245,7 +249,7 @@ public:
 private:
 	HRESULT initDevice();
 	HRESULT initDepthStencils();
-	HRESULT initRenderTargets(HWND hwnd);
+	HRESULT initRenderTargets(void* nativeWindowHandle);
 	HRESULT resetViewPort(TargetChains selectChain);
 	void createBlendState();
 	
@@ -325,7 +329,7 @@ private:
 	{
 		bool error;
 
-		FILETIME update;
+		std::filesystem::file_time_type update;
 
 		std::string filename;
 		std::string entryFunc;
@@ -341,7 +345,7 @@ private:
 	{
 		bool error;
 
-		FILETIME update;
+		std::filesystem::file_time_type update;
 
 		std::string filename;
 		std::string entryFunc;
@@ -381,13 +385,13 @@ private:
 	int captureCounter{0};
 
 	static const int NUM_TIMES = 20;
-	UINT64 frameTimes[NUM_TIMES];
-	UINT64 startTimes[NUM_TIMES];
-	UINT64 preTimes[NUM_TIMES];
-	UINT64 mainTimes[NUM_TIMES];
-	UINT64 postTimes[NUM_TIMES];
-	UINT64 gdiTimes[NUM_TIMES];
-	UINT64 endTimes[NUM_TIMES];
+	uint64_t frameTimes[NUM_TIMES];
+	uint64_t startTimes[NUM_TIMES];
+	uint64_t preTimes[NUM_TIMES];
+	uint64_t mainTimes[NUM_TIMES];
+	uint64_t postTimes[NUM_TIMES];
+	uint64_t gdiTimes[NUM_TIMES];
+	uint64_t endTimes[NUM_TIMES];
 	int curTimeIdx;
 
 private:

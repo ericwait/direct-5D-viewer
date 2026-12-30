@@ -13,8 +13,8 @@
 #include "Messages/MessageQueue.h"
 #include "Messages/ReturnQueue.h"
 
-#include <Windows.h>
-
+// The GPU headers still reach this header through Message.h and bring the
+// Windows min/max macros with them; keep those out of everything that follows.
 #undef max
 #undef min
 
@@ -45,15 +45,17 @@ public:
 	ViewerContext();
 	~ViewerContext();
 
-	// Owns the queues (mutexes, event handles), so it can be neither copied nor moved
+	// Owns the queues (mutexes, condition variables), so it can be neither copied nor moved
 	ViewerContext(const ViewerContext&) = delete;
 	ViewerContext& operator=(const ViewerContext&) = delete;
 	ViewerContext(ViewerContext&&) = delete;
 	ViewerContext& operator=(ViewerContext&&) = delete;
 
-	// Creates the renderer and cameras. hwnd is an opaque HWND (may be null for
-	// a windowless composition swap chain). Returns an HRESULT.
-	long initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* hwnd);
+	// Creates the renderer and cameras. nativeWindowHandle is the platform's
+	// opaque window handle (an HWND on Windows; may be null for a windowless
+	// composition swap chain). Returns a platform error code (an HRESULT on
+	// Windows): negative on failure.
+	long initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle);
 
 	// Destroys the renderer, cameras and per-frame polygon roots. Safe to call
 	// repeatedly and when nothing was ever initialized.
@@ -61,7 +63,9 @@ public:
 
 	// Queue an error for the client side, tagged with where it was raised
 	void addErrorMessage(const std::string& message, const char* file, int line);
-	void addHrErrorMessage(HRESULT hr, const char* file, int line);
+	// As above for a platform error code (an HRESULT on Windows), which is
+	// expanded to the system's description where one is available.
+	void addHrErrorMessage(long code, const char* file, int line);
 
 	// Render resources
 	std::unique_ptr<Renderer> renderer;

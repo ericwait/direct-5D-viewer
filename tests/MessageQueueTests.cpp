@@ -14,7 +14,11 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <functional>
 #include <future>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -64,11 +68,36 @@ namespace
 		bool result;
 	};
 
-	bool isSignaled(HANDLE event)
+	// Portable stand-in for the consumer's wake-up primitive (the window layer
+	// uses a Win32 auto-reset event): set() latches, a successful wait consumes.
+	class WakeSignal
 	{
-		// Auto-reset event: a successful zero-timeout wait also consumes the signal
-		return WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
-	}
+	public:
+		void set()
+		{
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				signaled = true;
+			}
+			cv.notify_all();
+		}
+
+		template <typename Rep, typename Period>
+		bool waitFor(std::chrono::duration<Rep, Period> timeout)
+		{
+			std::unique_lock<std::mutex> lock(mutex);
+			if ( !cv.wait_for(lock, timeout, [this]() { return signaled; }) )
+				return false;
+
+			signaled = false;
+			return true;
+		}
+
+	private:
+		std::mutex mutex;
+		std::condition_variable cv;
+		bool signaled{false};
+	};
 
 	// A producer thread performing one blocking pushMessage(..., true).
 	// On scope exit the queue is closed first, so a failed REQUIRE can never
@@ -225,55 +254,190 @@ TEST_CASE(MessageQueue, ForceWaitIsIgnoredWhenWaitingNotAllowed)
 	CHECK_EQ(probe.processed.load(), 1);
 }
 
-TEST_CASE(MessageQueue, WakeEventSignaledOnPush)
+TEST_CASE(MessageQueue, WorksWithoutWakeCallback)
 {
 	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 
-	const HANDLE wakeEvent = queue.getWakeEvent();
-	REQUIRE(wakeEvent != NULL);
-
-	// Starts unsignaled
-	CHECK(!isSignaled(wakeEvent));
-
-	// open() wakes the consumer; the zero-timeout wait consumes the signal
+	// The callback is optional: every notifying operation is fine without one
 	queue.open();
-	CHECK(isSignaled(wakeEvent));
-	CHECK(!isSignaled(wakeEvent));
-
 	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(isSignaled(wakeEvent));
-	CHECK(!isSignaled(wakeEvent));
-
-	// Processing does not signal; only new work (or open/close) does
 	CHECK(queue.processNext(ctx));
-	CHECK(!isSignaled(wakeEvent));
-
-	// Several pushes collapse into one wake-up of the auto-reset event
-	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(isSignaled(wakeEvent));
-	CHECK(!isSignaled(wakeEvent));
-
 	queue.close();
-	CHECK(isSignaled(wakeEvent));
-	CHECK_EQ(probe.destroyed.load(), 3);
+
+	// Removing a callback that was never set is fine too
+	queue.setWakeCallback(nullptr);
+	queue.setWakeCallback(std::function<void()>());
+	queue.open();
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	queue.close();
+
+	CHECK_EQ(probe.processed.load(), 1);
+	CHECK_EQ(probe.destroyed.load(), 2);
 }
 
-TEST_CASE(MessageQueue, WakeEventWakesWaitingConsumerThread)
+TEST_CASE(MessageQueue, WakeCallbackInvokedOnOpenPushAndClose)
 {
 	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
-	queue.open();
-	CHECK(isSignaled(queue.getWakeEvent()));	// consume the open() signal
 
-	std::atomic<DWORD> waitResult{WAIT_FAILED};
+	std::atomic<int> wakes{0};
+	queue.setWakeCallback([&wakes]() { ++wakes; });
+
+	// Registering does not itself wake anything
+	CHECK_EQ(wakes.load(), 0);
+
+	// A push to a queue that is not open yet still notifies
+	CHECK(!queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(wakes.load(), 1);
+
+	queue.open();
+	CHECK_EQ(wakes.load(), 2);
+
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(wakes.load(), 3);
+
+	// Processing, counting and clearing do not notify; only new work (or open/close) does
+	CHECK(queue.processNext(ctx));
+	CHECK(queue.processNext(ctx));
+	CHECK_EQ(queue.getNumMessages(), size_t(0));
+	queue.clear();
+	CHECK_EQ(wakes.load(), 3);
+
+	// One notification per push
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(wakes.load(), 5);
+
+	queue.close();
+	CHECK_EQ(wakes.load(), 6);
+	CHECK_EQ(probe.destroyed.load(), 4);
+}
+
+TEST_CASE(MessageQueue, WakeCallbackCanBeReplacedAndRemoved)
+{
+	Probe probe;
+	MessageQueue queue(true);
+	queue.open();
+
+	std::atomic<int> first{0};
+	std::atomic<int> second{0};
+
+	queue.setWakeCallback([&first]() { ++first; });
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(first.load(), 1);
+
+	// Replacing: only the newest callback is invoked
+	queue.setWakeCallback([&second]() { ++second; });
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(first.load(), 1);
+	CHECK_EQ(second.load(), 1);
+
+	// Removing: nothing is invoked by push, close or a later open
+	queue.setWakeCallback(nullptr);
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	queue.close();
+	queue.open();
+	CHECK_EQ(first.load(), 1);
+	CHECK_EQ(second.load(), 1);
+}
+
+TEST_CASE(MessageQueue, WakeCallbackReleasedWhenRemovedOrQueueDestroyed)
+{
+	// The queue must not keep a removed callback (or what it captured) alive
+	std::shared_ptr<int> token = std::make_shared<int>(0);
+	std::weak_ptr<int> observer = token;
+
+	{
+		MessageQueue queue(true);
+		queue.setWakeCallback([token]() { ++(*token); });
+		token.reset();
+		CHECK(!observer.expired());
+
+		queue.open();
+		REQUIRE(!observer.expired());
+		CHECK_EQ(*observer.lock(), 1);
+
+		queue.setWakeCallback(nullptr);
+		CHECK(observer.expired());
+
+		token = std::make_shared<int>(0);
+		observer = token;
+		queue.setWakeCallback([token]() { ++(*token); });
+		token.reset();
+		CHECK(!observer.expired());
+	}
+
+	CHECK(observer.expired());
+}
+
+// The callback runs with the queue lock released, so it may call straight back
+// into the queue (any of these would self-deadlock otherwise).
+TEST_CASE(MessageQueue, WakeCallbackMayReenterQueue)
+{
+	ViewerContext ctx;
+	Probe probe;
+	MessageQueue queue(true);
+
+	std::atomic<int> wakes{0};
+	std::atomic<size_t> pendingSeen{0};
+	queue.setWakeCallback([&]()
+	{
+		++wakes;
+		pendingSeen = queue.getNumMessages();
+		queue.processNext(ctx);
+	});
+
+	queue.open();
+	CHECK_EQ(wakes.load(), 1);
+
+	// The message is already queued when the callback runs, and the callback drains it
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK_EQ(wakes.load(), 2);
+	CHECK_EQ(pendingSeen.load(), size_t(1));
+	CHECK_EQ(probe.processed.load(), 1);
+	CHECK_EQ(queue.getNumMessages(), size_t(0));
+
+	// A blocking push whose message was consumed inside the callback returns
+	// instead of waiting for a consumer that will never come
+	auto blockingPush = std::async(std::launch::async, [&]() { return queue.pushMessage(new TestMessage(probe), true); });
+	REQUIRE(blockingPush.wait_for(promptWake) == std::future_status::ready);
+	CHECK(blockingPush.get());
+	CHECK_EQ(probe.processed.load(), 2);
+
+	// A callback may even unregister itself
+	std::atomic<int> oneShot{0};
+	queue.setWakeCallback([&]()
+	{
+		++oneShot;
+		queue.setWakeCallback(nullptr);
+	});
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	CHECK(queue.pushMessage(new TestMessage(probe)));
+	queue.close();
+	CHECK_EQ(oneShot.load(), 1);
+}
+
+TEST_CASE(MessageQueue, WakeCallbackWakesWaitingConsumerThread)
+{
+	ViewerContext ctx;
+	Probe probe;
+	MessageQueue queue(true);
+
+	WakeSignal signal;
+	queue.setWakeCallback([&signal]() { signal.set(); });
+
+	queue.open();
+	CHECK(signal.waitFor(0ms));		// consume the open() signal
+	CHECK(!signal.waitFor(0ms));
+
+	std::atomic<bool> woken{false};
 	std::thread consumer([&]()
 	{
-		// Mirrors the render loop: sleep on the event, then drain the queue
-		waitResult = WaitForSingleObject(queue.getWakeEvent(), 10000);
+		// Mirrors the render loop: sleep on the signal, then drain the queue
+		woken = signal.waitFor(10s);
 		while ( queue.getNumMessages() > 0 )
 			queue.processNext(ctx);
 	});
@@ -281,8 +445,77 @@ TEST_CASE(MessageQueue, WakeEventWakesWaitingConsumerThread)
 	CHECK(queue.pushMessage(new TestMessage(probe)));
 	consumer.join();
 
-	CHECK_EQ(waitResult.load(), DWORD(WAIT_OBJECT_0));
+	CHECK(woken.load());
 	CHECK_EQ(probe.processed.load(), 1);
+
+	queue.setWakeCallback(nullptr);
+}
+
+// Registration racing with producers must neither deadlock nor crash, and a
+// callback is never invoked concurrently with the queue lock held.
+TEST_CASE(MessageQueue, WakeCallbackRegistrationRacesWithProducers)
+{
+	Probe probe;
+	MessageQueue queue(false);
+	queue.open();
+
+	const int numProducers = 4;
+	const int messagesPerProducer = 500;
+
+	// Shared ownership: an invocation already in flight may outlive its removal
+	std::shared_ptr<std::atomic<int>> wakes = std::make_shared<std::atomic<int>>(0);
+
+	std::atomic<bool> stop{false};
+	std::thread registrar([&]()
+	{
+		while ( !stop )
+		{
+			queue.setWakeCallback([wakes, &queue]() { ++(*wakes); queue.getNumMessages(); });
+			queue.setWakeCallback(nullptr);
+		}
+	});
+
+	std::vector<std::thread> producers;
+	for ( int p = 0; p < numProducers; ++p )
+	{
+		producers.emplace_back([&]()
+		{
+			for ( int i = 0; i < messagesPerProducer; ++i )
+				queue.pushMessage(new TestMessage(probe));
+		});
+	}
+
+	for ( std::thread& producer : producers )
+		producer.join();
+
+	stop = true;
+	registrar.join();
+
+	CHECK_EQ(queue.getNumMessages(), size_t(numProducers * messagesPerProducer));
+	CHECK(wakes->load() <= numProducers * messagesPerProducer);
+
+	// With the callback installed for good, every push notifies exactly once
+	queue.clear();
+	wakes->store(0);
+	queue.setWakeCallback([wakes]() { ++(*wakes); });
+
+	producers.clear();
+	for ( int p = 0; p < numProducers; ++p )
+	{
+		producers.emplace_back([&]()
+		{
+			for ( int i = 0; i < messagesPerProducer; ++i )
+				queue.pushMessage(new TestMessage(probe));
+		});
+	}
+	for ( std::thread& producer : producers )
+		producer.join();
+
+	CHECK_EQ(wakes->load(), numProducers * messagesPerProducer);
+
+	queue.setWakeCallback(nullptr);
+	queue.close();
+	CHECK_EQ(probe.destroyed.load(), 2 * numProducers * messagesPerProducer);
 }
 
 TEST_CASE(MessageQueue, BlockingPushWaitsUntilMessageProcessed)
@@ -406,7 +639,9 @@ TEST_CASE(MessageQueue, ManyBlockingProducersAllComplete)
 	const int messagesPerProducer = 50;
 
 	Probe probe;
+	WakeSignal signal;
 	MessageQueue queue(true);
+	queue.setWakeCallback([&signal]() { signal.set(); });
 	queue.open();
 
 	std::atomic<int> producersDone{0};
@@ -431,7 +666,7 @@ TEST_CASE(MessageQueue, ManyBlockingProducersAllComplete)
 	const auto deadline = std::chrono::steady_clock::now() + 30s;
 	while ( producersDone < numProducers && std::chrono::steady_clock::now() < deadline )
 	{
-		WaitForSingleObject(queue.getWakeEvent(), 1);
+		signal.waitFor(1ms);
 		while ( queue.getNumMessages() > 0 )
 			queue.processNext(ctx);
 	}

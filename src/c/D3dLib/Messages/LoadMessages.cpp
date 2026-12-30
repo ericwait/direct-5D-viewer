@@ -22,10 +22,9 @@ bool MessageInitVolume::process(ViewerContext& ctx)
 
 	ctx.polygonRootNodes.clear();
 
-	HRESULT hr = initVolume(ctx, numFrames, numChannels, dims, physicalSize, columnMajor);
-	if ( FAILED(hr) )
+	if ( !initVolume(ctx, numFrames, numChannels, dims, physicalSize, columnMajor) )
 	{
-		sendHrErrMessage(ctx, hr);
+		sendErrMessage(ctx, "Failed to initialize the volume!");
 		return false;
 	}
 
@@ -50,10 +49,9 @@ bool MessageLoadTextureFrame::process(ViewerContext& ctx)
 		return false;
 	}
 
-	HRESULT hr = loadTextureFrame(ctx, textureType, frame, imageData);
-	if ( FAILED(hr) )
+	if ( !loadTextureFrame(ctx, textureType, frame, imageData) )
 	{
-		sendHrErrMessage(ctx, hr);
+		sendErrMessage(ctx, "Failed to load the texture frame!");
 		return false;
 	}
 
@@ -112,10 +110,9 @@ bool MessageLoadTexture::process(ViewerContext& ctx)
 		return false;
 	}
 
-	HRESULT hr = loadVolumeTexture(ctx, imageData, textureType);
-	if ( FAILED(hr) )
+	if ( !loadVolumeTexture(ctx, imageData, textureType) )
 	{
-		sendHrErrMessage(ctx, hr);
+		sendErrMessage(ctx, "Failed to load the volume texture!");
 		return false;
 	}
 

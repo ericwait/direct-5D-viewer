@@ -12,13 +12,13 @@ void errMessage(ViewerContext* ctx, const std::string& message, const char* file
 		ctx->addErrorMessage(message, file, line);
 }
 
-void hrErrMessage(ViewerContext& ctx, HRESULT hr, const char* file, int line)
+void hrErrMessage(ViewerContext& ctx, long code, const char* file, int line)
 {
-	ctx.addHrErrorMessage(hr, file, line);
+	ctx.addHrErrorMessage(code, file, line);
 }
 
-void hrErrMessage(ViewerContext* ctx, HRESULT hr, const char* file, int line)
+void hrErrMessage(ViewerContext* ctx, long code, const char* file, int line)
 {
 	if ( ctx != nullptr )
-		ctx->addHrErrorMessage(hr, file, line);
+		ctx->addHrErrorMessage(code, file, line);
 }
