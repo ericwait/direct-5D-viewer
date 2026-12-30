@@ -187,7 +187,6 @@ bool TextAtlasTexture::computeAtlasSize(int numChars, Vec<int> charBox)
 	return true;
 }
 
-#pragma optimize("",off)
 size_t TextAtlasTexture::bakeTextAtlas(const std::string& fontFace, int textHeightPx, int charStart, int charCount)
 {
 	// NOTE: We are assuming we are using only ascii characters 

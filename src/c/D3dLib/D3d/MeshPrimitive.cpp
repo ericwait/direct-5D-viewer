@@ -1,16 +1,10 @@
 ////////////////////////////////////////////////////////////////////////////////
-//Copyright 2014 Andrew Cohen, Eric Wait, and Mark Winter
-//This file is part of LEVER 3-D - the tool for 5-D stem cell segmentation,
-//tracking, and lineaging. See http://bioimage.coe.drexel.edu 'software' section
-//for details. LEVER 3-D is free software: you can redistribute it and/or modify
-//it under the terms of the GNU General Public License as published by the Free
-//Software Foundation, either version 3 of the License, or (at your option) any
-//later version.
-//LEVER 3-D is distributed in the hope that it will be useful, but WITHOUT ANY
-//WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-//A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
-//You should have received a copy of the GNU General Public License along with
-//LEVer in file "gnu gpl v3.txt".  If not, see  <http://www.gnu.org/licenses/>.
+// Copyright (c) 2014-2026, Andrew Cohen, Eric Wait, and Mark Winter
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted under the terms of the BSD 3-Clause License.
+// See the LICENSE file in the project root for full license text.
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/MeshPrimitive.h"
