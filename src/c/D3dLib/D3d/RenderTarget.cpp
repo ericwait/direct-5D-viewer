@@ -17,14 +17,17 @@ void SwapChainTarget::initRenderTarget()
 {
 	HRESULT hr;
 
-	ID3D11Texture2D* backBuffer;
+	ID3D11Texture2D* backBuffer = NULL;
 	hr = swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&backBuffer);
 	if( FAILED(hr) )
-		std::runtime_error("Unable to get swap-chain back buffer!");
+		throw std::runtime_error("Unable to get swap-chain back buffer!");
 
 	hr = backBuffer->QueryInterface(__uuidof(IDXGISurface1), (LPVOID*)&backBufferSurface);
 	if( FAILED(hr) )
-		std::runtime_error("Could not create GDI compatible backbuffer resource!");
+	{
+		SAFE_RELEASE(backBuffer);
+		throw std::runtime_error("Could not create GDI compatible backbuffer resource!");
+	}
 
 	// Create a render target view using the swapchain's back buffer
 	renderTarget = renderer->createRenderTargetView(backBuffer);
@@ -82,7 +85,7 @@ ReadbackRenderTarget::ReadbackRenderTarget(Renderer* rendererIn, size_t width, s
 {
 	bool created = createBuffers();
 	if ( !created )
-		std::runtime_error("Unable to create readback texture!");
+		throw std::runtime_error("Unable to create readback texture!");
 }
 
 ReadbackRenderTarget::~ReadbackRenderTarget()

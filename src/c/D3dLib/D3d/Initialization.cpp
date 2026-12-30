@@ -68,7 +68,7 @@ HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow)
 	}
 
 	// Create window
-	RECT rc = { 0, 0, gWindowWidth, gWindowHeight};
+	RECT rc = { 0, 0, static_cast<LONG>(gWindowWidth), static_cast<LONG>(gWindowHeight) };
 	AdjustWindowRect( &rc, WS_OVERLAPPEDWINDOW, FALSE );
 	gWindowHandle = CreateWindow(szWndClassName, "LEVer 3D viewer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left,
 		rc.bottom - rc.top,NULL,NULL,hInstance,NULL);

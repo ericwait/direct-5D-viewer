@@ -307,6 +307,8 @@ private:
 	ID3D11BlendState* blendState;
 
 	ID3D11Buffer* vertexShaderConstBuffer;
+	ID3D11VertexShader* boundVertexShader;
+	ID3D11PixelShader* boundPixelShader;
 	
 	std::map<std::string,int> pixelShaderMap;
 	std::map<std::string,int> vertexShaderMap;

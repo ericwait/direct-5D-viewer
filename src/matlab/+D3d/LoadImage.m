@@ -9,7 +9,7 @@ function im8 = LoadImage( im, bufferNum, frameNumber, normalize, prctSat )
     if (~exist('bufferNum','var') || isempty(bufferNum))
         bufferNum = 1;
     else
-        if (~bufferNum==1 && ~bufferNum==2)
+        if (bufferNum ~= 1 && bufferNum ~= 2)
             error('bufferType can only be 1 or 2!');
         end
     end

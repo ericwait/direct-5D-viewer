@@ -54,9 +54,10 @@ float4 ViewAlignedVolumePS( VS_OUTPUT input ) : SV_TARGET
 				g_txDiffuse[i].Sample(g_samLinear[i], input.TextureUV-gradientSampleDirection[1]);
 			grad.z = g_txDiffuse[i].Sample(g_samLinear[i], input.TextureUV+gradientSampleDirection[2]) -
 				g_txDiffuse[i].Sample(g_samLinear[i], input.TextureUV-gradientSampleDirection[2]);
-			grad = normalize(grad);
+			float gradLen = length(grad);
+			grad = (gradLen > 1e-6f) ? (grad / gradLen) : float3(0.0f, 0.0f, 0.0f);
 			float ambientLight = 0.45f;
-			lightMod = saturate(dot(grad,mainLightDir)*2.0*(1-ambientLight) + ambientLight);
+			lightMod = saturate(dot(grad, mainLightDir.xyz)*2.0*(1-ambientLight) + ambientLight);
 		}
 
 		color.rgb += (lightMod*intensity*channelColor[i].rgb);

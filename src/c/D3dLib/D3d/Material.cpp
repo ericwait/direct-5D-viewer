@@ -144,11 +144,8 @@ StaticVolumeTextureMaterial::StaticVolumeTextureMaterial(Renderer* rendererIn, i
 	
 	textures.resize(numChannels);
 
-	char cBuffer[3];
-	sprintf_s(cBuffer, "%d", numChannels);
-
 	std::map<std::string, std::string> vars;
-	vars["NUM_CHAN"] = cBuffer;
+	vars["NUM_CHAN"] = std::to_string(numChannels);
 
 	std::string root = renderer->getDllDir();
 	setShader("ViewAlignedVolumePS", "ViewAlignedVolumePS", vars);

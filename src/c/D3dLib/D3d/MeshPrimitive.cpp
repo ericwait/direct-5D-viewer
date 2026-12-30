@@ -104,6 +104,7 @@ void MeshPrimitive::initializeResources(UINT vertAccessFlags, UINT indexAccessFl
 
 	size_t bufferSize = numVerts * layout.getVertSize();
 	HRESULT hr = renderer->createVertexBuffer(vertAccessFlags, vertUsage, bufferSize, initData, &vertexBuffer);
+	delete[] static_cast<uint8_t*>(initData);
 	if (FAILED(hr))
 		sendHrErrMessage(hr);
 
@@ -115,6 +116,8 @@ void MeshPrimitive::initializeResources(UINT vertAccessFlags, UINT indexAccessFl
 void MeshPrimitive::updateCenterOfMass()
 {
 	centerOfMass = Vec<float>(0.0f, 0.0f, 0.0f);
+	if ( vertices.empty() )
+		return;
 
 	for ( int i=0; i < vertices.size(); ++i )
 		centerOfMass += vertices[i];
@@ -143,7 +146,7 @@ bool MeshPrimitive::intersectTriangle(Vec<uint32_t> face, Vec<float> lclPntVec, 
 	}
 	else
 	{
-		tvec = lclPntVec + vertices[face.x];
+		tvec = vertices[face.x] - lclPntVec;
 		det = -det;
 	}
 

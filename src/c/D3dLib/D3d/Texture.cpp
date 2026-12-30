@@ -46,13 +46,12 @@ Const3DTexture::Const3DTexture(Renderer* rendererIn, Vec<size_t> dims, const uns
 
 
 TextAtlasTexture::TextAtlasTexture(Renderer* rendererIn, HWND hwnd, const std::string& fontFace, int textHeight, const std::string& charList)
-	: ConstTextureBase(rendererIn)
+	: ConstTextureBase(rendererIn), atlas(nullptr)
 {
 	// Use GDI to render the character list to a memory buffer.
-	//uint8_t* atlas = NULL;
 	size_t atlasSize = createTextAtlas(hwnd, fontFace, textHeight, charList, &atlas);
 	if ( atlasSize == 0 )
-		std::runtime_error("Unable to create atlas for font!");
+		throw std::runtime_error("Unable to create atlas for font!");
 
 	// Create 2D texture from memory buffer
 	UINT iMipCount = 1;
@@ -82,7 +81,8 @@ TextAtlasTexture::TextAtlasTexture(Renderer* rendererIn, HWND hwnd, const std::s
 	samplerState = rendererIn->createSamplerState(InterpTypes::Nearest);
 
 	SAFE_RELEASE(texture2D);
-	//delete[] atlas;
+	delete[] atlas;
+	atlas = nullptr;
 };
 
 #define CEIL_DIV(n,d) (((n)+(d)-1)/(d))
@@ -138,7 +138,11 @@ size_t TextAtlasTexture::createTextAtlas(HWND hwnd, const std::string& fontFace,
 
 	HDC hdcMem = CreateCompatibleDC(windowDC);
 	if ( !hdcMem )
+	{
+		ReleaseDC(hwnd, windowDC);
+		DeleteObject(hFont);
 		return 0;
+	}
 
 	// Select font into DC to get preliminary text metrics so we can correctly size the texture
 	SelectObject(hdcMem, (HGDIOBJ)hFont);
@@ -169,7 +173,7 @@ size_t TextAtlasTexture::createTextAtlas(HWND hwnd, const std::string& fontFace,
 
 	// Clear background to black
 	HBRUSH hbr = CreateSolidBrush(0x00000000);
-	RECT rc ={0,0, atlasDims.x,atlasDims.y};
+	RECT rc = {0, 0, static_cast<LONG>(atlasDims.x), static_cast<LONG>(atlasDims.y)};
 	FillRect(hdcMem, &rc, hbr);
 
 	// Prepare to draw each character

@@ -43,8 +43,17 @@ const float Renderer::cornerVolumeDist = 1.75f;
 
 Renderer::Renderer()
 {
+	renderDevice = NULL;
+	renderContext = NULL;
+	renderFactory = NULL;
+	blendState = NULL;
+	vertexShaderConstBuffer = NULL;
+	boundVertexShader = NULL;
+	boundPixelShader = NULL;
+	rootScene = NULL;
 	textRenderer = NULL;
 	volInfo = NULL;
+	lastChain = TargetChains::Screen;
 
 	fallbackPS = NULL;
 
@@ -177,17 +186,19 @@ HRESULT Renderer::initDevice()
 		return hr;
 
 	// Get a hold of the IDXGIFactory2 factory that creates our devices, etc. Necessary for making new swap chains.
-	IDXGIDevice2* pDXGIDevice2;
+	IDXGIDevice2* pDXGIDevice2 = NULL;
 	hr = renderDevice->QueryInterface(__uuidof(IDXGIDevice2), (void **)&pDXGIDevice2);
 	if ( FAILED(hr) )
 		return hr;
 
-	IDXGIAdapter* pDXGIAdapter;
+	IDXGIAdapter* pDXGIAdapter = NULL;
 	hr = pDXGIDevice2->GetParent(__uuidof(IDXGIAdapter), (void **)&pDXGIAdapter);
+	SAFE_RELEASE(pDXGIDevice2);
 	if ( FAILED(hr) )
 		return hr;
 
 	hr = pDXGIAdapter->GetParent(__uuidof(IDXGIFactory2), (void **)&renderFactory);
+	SAFE_RELEASE(pDXGIAdapter);
 	if ( FAILED(hr) )
 		return hr;
 
@@ -198,8 +209,10 @@ HRESULT Renderer::initDevice()
 
 void Renderer::releaseDevice()
 {
-	flushContext();
+	if (renderContext != NULL)
+		flushContext();
 
+	SAFE_RELEASE(renderFactory);
 	SAFE_RELEASE(renderDevice);
 	SAFE_RELEASE(renderContext);
 }
@@ -479,10 +492,10 @@ void Renderer::initFallbackShaders()
 {
 	std::string rootDir = getDllDir();
 
-	if ( !pixelShaderRegistry.empty() )
+	if ( !vertexShaderRegistry.empty() )
 		clearVertexShaderList();
 
-	if ( !vertexShaderRegistry.empty() )
+	if ( !pixelShaderRegistry.empty() )
 		clearPixelShaderList();
 
 
@@ -571,6 +584,8 @@ void Renderer::updateVertexShader(int entryIdx)
 	// Clean out the old shader and layout entries
 	if ( !error )
 	{
+		if ( boundVertexShader == vsEntry.shader )
+			boundVertexShader = NULL;
 		SAFE_RELEASE(vsEntry.shader);
 		SAFE_RELEASE(vsEntry.layout);
 	}
@@ -604,6 +619,8 @@ void Renderer::updatePixelShader(int entryIdx)
 	// Clean out the old shader and layout entries
 	if ( !error )
 	{
+		if ( boundPixelShader == psEntry.shader )
+			boundPixelShader = NULL;
 		SAFE_RELEASE(psEntry.shader);
 	}
 
@@ -633,6 +650,7 @@ void Renderer::clearVertexShaderList()
 		SAFE_RELEASE(vertexShaderRegistry[i].layout);
 	}
 
+	boundVertexShader = NULL;
 	vertexShaderRegistry.clear();
 	vertexShaderMap.clear();
 }
@@ -648,6 +666,7 @@ void Renderer::clearPixelShaderList()
 		SAFE_RELEASE(pixelShaderRegistry[i].shader);
 	}
 
+	boundPixelShader = NULL;
 	pixelShaderRegistry.clear();
 	pixelShaderMap.clear();
 }
@@ -980,7 +999,7 @@ std::string Renderer::preprocessShader(const std::string& shader, const std::map
 	if (missingDef.size() > 0)
 	{
 		std::string err = std::string("Missing definition for ") + missingDef;
-		std::runtime_error(err.c_str());
+		sendErrMessage(err);
 
 		return "";
 	}
@@ -1039,9 +1058,6 @@ ID3DBlob* Renderer::compileShaderFile(const std::string& filename, const std::st
 
 void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, float frontClip, float backClip)
 {
-	static ID3D11VertexShader* previousVertexShader = NULL;
-	static ID3D11PixelShader* previousPixelShader = NULL;
-
 	const VertexShaderEntry& vsEntry = vertexShaderRegistry[node->mesh->vertShaderIdx];
 	const PixelShaderEntry& psEntry = pixelShaderRegistry[node->material->shaderIdx];
 
@@ -1063,10 +1079,10 @@ void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, f
 	vcb.depthPeelPlanes.y = backClip;
 	updateShaderParams(&vcb,vertexShaderConstBuffer);
 
-	if ( previousVertexShader != vertShader )
+	if ( boundVertexShader != vertShader )
 	{
 		setVertexShader(vertShader, vertLayout);
-		previousVertexShader = vertShader;
+		boundVertexShader = vertShader;
 	}
 
 	setGeometry(node->mesh->layout, node->mesh->vertexBuffer, node->mesh->indexBuffer);
@@ -1081,10 +1097,10 @@ void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, f
 	node->material->bindTextures();
 	node->material->bindConstants(); //TODO this needs tweeking
 	
-	if (previousPixelShader != pixShader)
+	if ( boundPixelShader != pixShader )
 	{
 		setPixelShader(pixShader);
-		previousPixelShader = pixShader;
+		boundPixelShader = pixShader;
 	}
 	
 	setRasterizerState(node->material->rasterState);
@@ -1254,12 +1270,12 @@ void Renderer::renderFPS(TargetChains chain)
 	}
 
 	char buff[36];
-	double fps = 1000.0/avgFrame;
-	if (0.01<fps)
+	double fps = (avgFrame > 0.0) ? (1000.0 / avgFrame) : 0.0;
+	if (fps < 0.1)
 		sprintf(buff, "FPS:%0.3f", fps);
-	else if(0.1<fps)
+	else if (fps < 1.0)
 		sprintf(buff, "FPS:%0.2f", fps);
-	else if(10.0<fps)
+	else if (fps < 10.0)
 		sprintf(buff, "FPS:%0.1f", fps);
 	else
 		sprintf(buff, "FPS:%.0f", fps);
@@ -1636,6 +1652,8 @@ void Renderer::resizeViewPort(Vec<int> sizeIn, TargetChains selectChain)
 
 void Renderer::flushContext()
 {
+	boundVertexShader = NULL;
+	boundPixelShader = NULL;
 	renderContext->ClearState();
 	renderContext->Flush();
 }
@@ -1659,20 +1677,30 @@ HRESULT Renderer::resetViewPort(TargetChains selectChain)
 
 void Renderer::setCurrentFrame(int frame)
 {
-	if (frame>rootScene->getNumFrames())
-		frame = rootScene->getNumFrames()-1;
+	int numFrames = static_cast<int>(rootScene->getNumFrames());
+	if (numFrames <= 0)
+	{
+		currentFrame = 0;
+		return;
+	}
 
-	if (frame<0)
+	if (frame >= numFrames)
+		frame = numFrames - 1;
+
+	if (frame < 0)
 		frame = 0;
 
-	currentFrame = frame;
-
+	currentFrame = static_cast<unsigned int>(frame);
 }
 
 void Renderer::incrementFrame()
 {
+	unsigned int numFrames = rootScene->getNumFrames();
+	if (numFrames == 0)
+		return;
+
 	++currentFrame;
-	if (currentFrame > unsigned int(rootScene->getNumFrames() - 1))
+	if (currentFrame >= numFrames)
 	{
 		currentFrame = 0;
 		if (gCapture)
@@ -1771,7 +1799,7 @@ HRESULT Renderer::captureWindow(std::string* filenameOut)
 
 	nt++;
 
-	memset(wsz, 0, 255 * sizeof(CHAR));
+	memset(wsz, 0, sizeof(wsz));
 	sprintf_s(wsz, "%s\\%s_%05d.bmp", captureFilePath.c_str(),captureFileName.c_str(), nt);
 
 	if (filenameOut!=NULL)
@@ -1780,6 +1808,8 @@ HRESULT Renderer::captureWindow(std::string* filenameOut)
 	DWORD dwBmpSize = 0;
 	BITMAPINFOHEADER bi;
 	unsigned char* lpbitmap = captureWindow(dwBmpSize,bi);
+	if (lpbitmap == NULL)
+		return E_FAIL;
 
 
 	// A file is created, this is where we will save the screen capture.
@@ -1792,6 +1822,7 @@ HRESULT Renderer::captureWindow(std::string* filenameOut)
 	if (INVALID_HANDLE_VALUE == hFile)
 	{
 		dwError = GetLastError();
+		delete[] lpbitmap;
 		return hr;
 	}
 
@@ -1819,7 +1850,7 @@ HRESULT Renderer::captureWindow(std::string* filenameOut)
 
 	delete[] lpbitmap;
 
-	return hr;
+	return S_OK;
 }
 
 HRESULT Renderer::captureWindow(std::string filePathIn, std::string fileNameIn, std::string& filenameOut)
