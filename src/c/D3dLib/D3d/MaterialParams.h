@@ -1,11 +1,14 @@
 #pragma once
 #include "D3d/Renderer.h"
 
-#include <DirectXMath.h>
+#include <Eigen/Dense>
 
 #include <unordered_map>
 
 class Material;
+
+// Shader parameters are packed as HLSL float4 values
+static_assert(sizeof(Eigen::Vector4f) == 16);
 
 class MaterialParameters
 {
@@ -35,7 +38,7 @@ public:
 	friend class Material;
 	virtual ~MaterialParameters();
 
-	virtual DirectX::XMFLOAT4 getColor(){return DirectX::XMFLOAT4(0.0f,0.0f,0.0f,0.0f);}
+	virtual Eigen::Vector4f getColor(){return Eigen::Vector4f(0.0f,0.0f,0.0f,0.0f);}
 
 	void setLightOn(bool on);
 	void setAttenuationOn(bool on);
@@ -113,7 +116,10 @@ protected:
 	ID3D11Buffer* constBuffer;
 
 	std::unordered_map<std::string,Param> paramHash;
-	std::vector<byte> constMemory;
+	// Eigen::Vector4f is a 16-byte aligned SIMD type that is read and written in
+	// place, so the storage must be 16-byte aligned (every parameter is a float4,
+	// which keeps the offsets aligned as well).
+	std::vector<byte, Eigen::aligned_allocator<byte>> constMemory;
 };
 
 

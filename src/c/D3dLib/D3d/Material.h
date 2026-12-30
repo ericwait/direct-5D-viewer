@@ -14,7 +14,7 @@
 #include "D3d/MaterialParams.h"
 #include "D3d/Texture.h"
 
-#include <DirectXMath.h>
+#include <Eigen/Dense>
 #include <memory>
 
 class Material
@@ -46,10 +46,10 @@ public:
 	void setCullMode(CullMode cullMode);
 
 	virtual void setColor(Vec<float> color, float alpha){}
-	virtual DirectX::XMFLOAT4 getColor(){return DirectX::XMFLOAT4(0.0f,0.0f,0.0f,0.0f);}
+	virtual Eigen::Vector4f getColor(){return Eigen::Vector4f(0.0f,0.0f,0.0f,0.0f);}
 
 	// Overloaded to potentially pass transform related variables to the pixel shader
-	virtual void updateTransformParams(DirectX::XMMATRIX localToWorld, DirectX::XMMATRIX view, DirectX::XMMATRIX projection){}
+	virtual void updateTransformParams(const Eigen::Matrix4f& localToWorld, const Eigen::Matrix4f& view, const Eigen::Matrix4f& projection){}
 
 protected:
 	Material(){}
@@ -116,7 +116,7 @@ public:
 	StaticVolumeTextureMaterial(Renderer* rendererIn, int numChannelsIn, Vec<size_t> dims, std::shared_ptr<StaticVolumeParams> paramsIn);
 
 	// Overloaded to potentially pass transform related variables to the pixel shader
-	virtual void updateTransformParams(DirectX::XMMATRIX localToWorld, DirectX::XMMATRIX view, DirectX::XMMATRIX projection);
+	virtual void updateTransformParams(const Eigen::Matrix4f& localToWorld, const Eigen::Matrix4f& view, const Eigen::Matrix4f& projection);
 
 private:
 	StaticVolumeTextureMaterial(){};

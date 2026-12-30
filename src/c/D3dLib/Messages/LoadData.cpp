@@ -1,6 +1,7 @@
 #include "Global/ViewerContext.h"
 #include "Global/Defines.h"
 #include "D3d/Camera.h"
+#include "D3d/EigenHelpers.h"
 #include "D3d/SceneNode.h"
 #include "Global/Vec.h"
 #include "D3d/VolumeInfo.h"
@@ -233,11 +234,11 @@ void attachWidget(ViewerContext& ctx, double* arrowFaces, size_t numArrowFaces, 
 	std::shared_ptr<PolygonMaterial> arrowMat = std::make_shared<PolygonMaterial>(ctx.renderer.get());
 
 	GraphicObjectNode* arrowXnode = new GraphicObjectNode(0, GraphicObjectTypes::Widget, arrowMeshX, arrowMat);
-	arrowXnode->setLocalToParent(DirectX::XMMatrixRotationY(DirectX::XM_PI / 2.0f));
+	arrowXnode->setLocalToParent(rotationY(kPi / 2.0f));
 	arrowXnode->attachToParentNode(widgetScene);
 
 	GraphicObjectNode* arrowYnode = new GraphicObjectNode(1, GraphicObjectTypes::Widget, arrowMeshY, arrowMat);
-	arrowYnode->setLocalToParent(DirectX::XMMatrixRotationX(-DirectX::XM_PI / 2.0f));
+	arrowYnode->setLocalToParent(rotationX(-kPi / 2.0f));
 	arrowYnode->attachToParentNode(widgetScene);
 
 	GraphicObjectNode* arrowZnode = new GraphicObjectNode(2, GraphicObjectTypes::Widget, arrowMeshZ, arrowMat);

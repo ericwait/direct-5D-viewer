@@ -60,7 +60,7 @@ protected:
 
 	// TODO: This really should probably be part of the material system
 	// Overloaded to change the way transforms get passed to the vertex shader
-	virtual DirectX::XMMATRIX computeLocalToWorld(DirectX::XMMATRIX parentToWorld){return parentToWorld;}
+	virtual Eigen::Matrix4f computeLocalToWorld(const Eigen::Matrix4f& parentToWorld){return parentToWorld;}
 
 	// Default construction leaves every resource handle empty so a mesh can exist
 	// (and be destroyed) without a renderer, e.g. for headless geometry tests.
@@ -130,7 +130,7 @@ public:
 	ViewAlignedPlanes(Renderer* renderer, Vec<size_t> volDims, Vec<float> scaleDims);
 
 protected:
-	virtual DirectX::XMMATRIX computeLocalToWorld(DirectX::XMMATRIX parentToWorld);
+	virtual Eigen::Matrix4f computeLocalToWorld(const Eigen::Matrix4f& parentToWorld);
 
 private:
 	void buildViewAlignedPlanes(Vec<size_t> volDims, std::vector<Vec<uint32_t>>& faces,

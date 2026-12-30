@@ -11,9 +11,7 @@
 #include "Global/Vec.h"
 #include "D3d/Renderer.h"
 
-#include <DirectXMath.h>
 #include <Eigen/Dense>
-#include "D3d/EigenToFromDirectX.h"
 
 class Camera
 {
@@ -32,8 +30,9 @@ public:
 	virtual void updateProjectionTransform();
 	virtual void setViewportSize(Vec<int> viewportSizeIn);
 
-	DirectX::XMMATRIX getProjectionTransform() const {return ConvertMatrix(projectionTransform);}
-	DirectX::XMMATRIX getViewTransform() const {return ConvertMatrix(viewTransform);}
+	// Column-vector transforms (p' = M * p); see D3d/EigenHelpers.h for the conventions
+	const Eigen::Matrix4f& getProjectionTransform() const {return projectionTransform;}
+	const Eigen::Matrix4f& getViewTransform() const {return viewTransform;}
 	void getRay(int iMouseX, int iMouseY, Vec<float>& pointOut, Vec<float>& directionOut);
 	float getVolUnitsPerPix() const;
 

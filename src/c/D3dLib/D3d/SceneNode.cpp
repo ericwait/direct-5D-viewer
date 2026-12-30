@@ -8,6 +8,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/SceneNode.h"
+#include "D3d/EigenHelpers.h"
 #include "Global/Defines.h"
 #include "Global/ErrorMsg.h"
 
@@ -17,8 +18,8 @@
 SceneNode::SceneNode(int index, GraphicObjectTypes type)
 	: parentNode(NULL), index(index), type(type)
 {
-	localToParentTransform = DirectX::XMMatrixIdentity();
-	parentToWorld = DirectX::XMMatrixIdentity();
+	localToParentTransform = Eigen::Matrix4f::Identity();
+	parentToWorld = Eigen::Matrix4f::Identity();
 }
 
 SceneNode::SceneNode(GraphicObjectTypes type)
@@ -74,15 +75,15 @@ void SceneNode::detatchFromParentNode()
 }
 
 
-void SceneNode::setLocalToParent(DirectX::XMMATRIX transform)
+void SceneNode::setLocalToParent(const Eigen::Matrix4f& transform)
 {
 	localToParentTransform = transform;
 	updateTransforms(parentToWorld);
 }
 
-DirectX::XMMATRIX SceneNode::getLocalToWorldTransform() const
+Eigen::Matrix4f SceneNode::getLocalToWorldTransform() const
 {
-	return localToParentTransform*parentToWorld;
+	return parentToWorld * localToParentTransform;
 }
 
 
@@ -121,13 +122,14 @@ const std::vector<SceneNode*>& SceneNode::getChildren()
 	return childrenNodes;
 }
 
-void SceneNode::updateTransforms(DirectX::XMMATRIX parentToWorldIn)
+void SceneNode::updateTransforms(const Eigen::Matrix4f& parentToWorldIn)
 {
 	parentToWorld = parentToWorldIn;
 
+	const Eigen::Matrix4f localToWorld = parentToWorld * localToParentTransform;
 	for (std::vector<SceneNode*>::iterator it=childrenNodes.begin(); it!=childrenNodes.end(); ++it)
 	{
-		(*it)->updateTransforms(localToParentTransform*parentToWorld);
+		(*it)->updateTransforms(localToWorld);
 	}
 }
 
@@ -263,19 +265,13 @@ SceneNode* GraphicObjectNode::pickNode(Vec<float> pnt, Vec<float> direction, Gra
 	if ( type != filter )
 		return NULL;
 
-	DirectX::XMVECTOR det;
-	DirectX::XMMATRIX locl = DirectX::XMMatrixInverse(&det,getLocalToWorldTransform());
+	const Eigen::Matrix4f worldToLocal = getLocalToWorldTransform().inverse();
 
-	DirectX::XMFLOAT3 viewPntF(pnt.x,pnt.y,pnt.z);
-	DirectX::XMVECTOR viewPntV = DirectX::XMLoadFloat3(&viewPntF);
-	DirectX::XMFLOAT3 viewDirF(direction.x,direction.y,direction.z);
-	DirectX::XMVECTOR viewDirV = DirectX::XMLoadFloat3(&viewDirF);
+	const Eigen::Vector3f lclPnt = transformPoint(worldToLocal, Eigen::Vector3f(pnt.x,pnt.y,pnt.z));
+	const Eigen::Vector3f lclDir = transformNormal(worldToLocal, Eigen::Vector3f(direction.x,direction.y,direction.z));
 
-	DirectX::XMVECTOR lclPnt = DirectX::XMVector3TransformCoord(viewPntV,locl);
-	DirectX::XMVECTOR lclDir = DirectX::XMVector3TransformNormal(viewDirV,locl);
-
-	Vec<float> lclPntVec(DirectX::XMVectorGetX(lclPnt),DirectX::XMVectorGetY(lclPnt),DirectX::XMVectorGetZ(lclPnt));
-	Vec<float> lclDirVec(DirectX::XMVectorGetX(lclDir),DirectX::XMVectorGetY(lclDir),DirectX::XMVectorGetZ(lclDir));
+	Vec<float> lclPntVec(lclPnt.x(),lclPnt.y(),lclPnt.z());
+	Vec<float> lclDirVec(lclDir.x(),lclDir.y(),lclDir.z());
 
 	if ( mesh->checkIntersect(lclPntVec,lclDirVec,depthOut) )
 		return this;
@@ -284,10 +280,10 @@ SceneNode* GraphicObjectNode::pickNode(Vec<float> pnt, Vec<float> direction, Gra
 }
 
 
-void GraphicObjectNode::updateTransforms(DirectX::XMMATRIX parentToWorldIn)
+void GraphicObjectNode::updateTransforms(const Eigen::Matrix4f& parentToWorldIn)
 {
 	parentToWorld = parentToWorldIn;
-	localToWorld = mesh->computeLocalToWorld(localToParentTransform * parentToWorld);
+	localToWorld = mesh->computeLocalToWorld(parentToWorld * localToParentTransform);
 }
 
 bool GraphicObjectNode::addEntries(SceneNode::NodeRegistry* registry)
@@ -401,7 +397,7 @@ RootSceneNode::RootSceneNode(ViewerContext* ctx)
 void RootSceneNode::resetWorldTransform()
 {
 	origin = Vec<float>(0.0f,0.0f,0.0f);
-	rootRotationMatrix = DirectX::XMMatrixRotationRollPitchYaw(0.0f,0.0f,DirectX::XM_PI);
+	rootRotationMatrix = rotationZ(kPi);
 	updateTransforms(parentToWorld);
 }
 
@@ -444,28 +440,33 @@ SceneNode* RootSceneNode::getRenderSectionNode(Renderer::Section section, int fr
 	return rootChildrenNodes[section][frame];
 }
 
-void RootSceneNode::updateTransforms(DirectX::XMMATRIX parentToWorldIn)
+void RootSceneNode::updateTransforms(const Eigen::Matrix4f& parentToWorldIn)
 {
 	parentToWorld = parentToWorldIn;
 
-	DirectX::XMMATRIX transMatrix = DirectX::XMMatrixTranslation(-origin.x,-origin.y,-origin.z);
+	// Move the view origin to the world origin, then rotate about it
+	localToParentTransform = rootRotationMatrix * translation(-origin.x,-origin.y,-origin.z);
+
+	const Eigen::Matrix4f sceneToWorld = parentToWorld * localToParentTransform;
+	// The post section (e.g. the orientation widget) rotates with the scene but ignores the view origin
+	const Eigen::Matrix4f rotationToWorld = parentToWorld * rootRotationMatrix;
 
 	for(int i=0; i<rootChildrenNodes[Renderer::Section::Pre].size(); ++i)
 	{
 		SceneNode* node = rootChildrenNodes[Renderer::Section::Pre][i];
-		node->updateTransforms(transMatrix * rootRotationMatrix * parentToWorld);
+		node->updateTransforms(sceneToWorld);
 	}
 
 	for(int i=0; i<rootChildrenNodes[Renderer::Section::Main].size(); ++i)
 	{
 		SceneNode* node = rootChildrenNodes[Renderer::Section::Main][i];
-		node->updateTransforms(transMatrix * rootRotationMatrix * parentToWorld);
+		node->updateTransforms(sceneToWorld);
 	}
 
 	for(int i=0; i<rootChildrenNodes[Renderer::Section::Post].size(); ++i)
 	{
 		SceneNode* node = rootChildrenNodes[Renderer::Section::Post][i];
-		node->updateTransforms(rootRotationMatrix * parentToWorld);
+		node->updateTransforms(rotationToWorld);
 	}
 }
 
@@ -522,7 +523,7 @@ SceneNode* RootSceneNode::pickNode(Vec<float> pnt, Vec<float> direction, unsigne
 	return nodeOut;
 }
 
-DirectX::XMMATRIX RootSceneNode::getWorldRotation()
+Eigen::Matrix4f RootSceneNode::getWorldRotation()
 {
 	return rootRotationMatrix;
 }
@@ -540,7 +541,7 @@ void RootSceneNode::updateTranslation(Vec<float> origin)
 	updateTransforms(parentToWorld);
 }
 
-void RootSceneNode::updateRotation(DirectX::XMMATRIX& rotation)
+void RootSceneNode::updateRotation(const Eigen::Matrix4f& rotation)
 {
 	rootRotationMatrix = rotation;
 	updateTransforms(parentToWorld);

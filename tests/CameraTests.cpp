@@ -10,13 +10,12 @@
 #include "TestFramework.h"
 
 #include "D3d/Camera.h"
-
-#include <DirectXMath.h>
+#include "D3d/EigenHelpers.h"
 
 #include <cmath>
 
-// Cameras are pure math (DirectXMath + Eigen): no device, window, or viewer
-// context is involved.
+// Cameras are pure math (Eigen): no device, window, or viewer context is
+// involved. All transforms are column-vector matrices (p' = M * p).
 
 namespace
 {
@@ -29,31 +28,29 @@ namespace
 	const Vec<int> viewport(800, 600, 1);
 
 	// Matches Camera::fovY
-	const double fovY = DirectX::XM_PI / 4.0;
+	const double fovY = kPi / 4.0;
 
-	void checkFiniteNonZero(DirectX::XMMATRIX matrix)
+	void checkFiniteNonZero(const Eigen::Matrix4f& matrix)
 	{
-		DirectX::XMFLOAT4X4 m;
-		DirectX::XMStoreFloat4x4(&m, matrix);
-
 		bool allFinite = true;
 		bool anyNonZero = false;
 		for ( int r = 0; r < 4; ++r )
 		{
 			for ( int c = 0; c < 4; ++c )
 			{
-				allFinite = allFinite && std::isfinite(m.m[r][c]);
-				anyNonZero = anyNonZero || (m.m[r][c] != 0.0f);
+				allFinite = allFinite && std::isfinite(matrix(r,c));
+				anyNonZero = anyNonZero || (matrix(r,c) != 0.0f);
 			}
 		}
 
 		CHECK(allFinite);
 		CHECK(anyNonZero);
 
-		// A usable transform must also be invertible
-		const float det = DirectX::XMVectorGetX(DirectX::XMMatrixDeterminant(matrix));
+		// A usable transform must also be invertible. Computed in double precision:
+		// pixel-scale transforms have tiny (but perfectly valid) determinants.
+		const double det = matrix.cast<double>().determinant();
 		CHECK(std::isfinite(det));
-		CHECK(det != 0.0f);
+		CHECK(det != 0.0);
 	}
 
 	void checkVecNear(const Vec<float>& actual, const Vec<float>& expected, double tolerance = tol)
@@ -66,10 +63,9 @@ namespace
 	// World-space point -> view space using the camera's view transform
 	Vec<float> toViewSpace(const Camera& camera, const Vec<float>& worldPoint)
 	{
-		const DirectX::XMFLOAT3 point(worldPoint.x, worldPoint.y, worldPoint.z);
-		const DirectX::XMVECTOR result = DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&point), camera.getViewTransform());
+		const Eigen::Vector3f result = transformPoint(camera.getViewTransform(), Eigen::Vector3f(worldPoint.x, worldPoint.y, worldPoint.z));
 
-		return Vec<float>(DirectX::XMVectorGetX(result), DirectX::XMVectorGetY(result), DirectX::XMVectorGetZ(result));
+		return Vec<float>(result.x(), result.y(), result.z());
 	}
 
 	Vec<float> normalized(Vec<float> v)
@@ -110,12 +106,12 @@ TEST_CASE(Camera, OrthoMatricesAreFiniteAndNonZero)
 	checkFiniteNonZero(camera.getProjectionTransform());
 
 	// Orthographic: no perspective divide, so w stays 1 for any depth
-	DirectX::XMFLOAT4X4 proj;
-	DirectX::XMStoreFloat4x4(&proj, camera.getProjectionTransform());
-	CHECK_EQ(proj.m[0][3], 0.0f);
-	CHECK_EQ(proj.m[1][3], 0.0f);
-	CHECK_EQ(proj.m[2][3], 0.0f);
-	CHECK_EQ(proj.m[3][3], 1.0f);
+	// (the bottom row of a column-vector projection produces w)
+	const Eigen::Matrix4f& proj = camera.getProjectionTransform();
+	CHECK_EQ(proj(3,0), 0.0f);
+	CHECK_EQ(proj(3,1), 0.0f);
+	CHECK_EQ(proj(3,2), 0.0f);
+	CHECK_EQ(proj(3,3), 1.0f);
 }
 
 TEST_CASE(Camera, TextMatricesAreFiniteAndNonZero)
@@ -127,17 +123,17 @@ TEST_CASE(Camera, TextMatricesAreFiniteAndNonZero)
 
 	// The text view maps pixel coordinates onto the near plane: the viewport's
 	// top-left and bottom-right pixels land on opposite clip-space corners.
-	const DirectX::XMMATRIX viewProj = DirectX::XMMatrixMultiply(camera.getViewTransform(), camera.getProjectionTransform());
+	const Eigen::Matrix4f viewProj = camera.getProjectionTransform() * camera.getViewTransform();
 
-	const DirectX::XMFLOAT3 topLeft(0.0f, 0.0f, 0.0f);
-	const DirectX::XMFLOAT3 bottomRight(static_cast<float>(viewport.x), static_cast<float>(viewport.y), 0.0f);
-	const DirectX::XMVECTOR clipTopLeft = DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&topLeft), viewProj);
-	const DirectX::XMVECTOR clipBottomRight = DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&bottomRight), viewProj);
+	const Eigen::Vector3f topLeft(0.0f, 0.0f, 0.0f);
+	const Eigen::Vector3f bottomRight(static_cast<float>(viewport.x), static_cast<float>(viewport.y), 0.0f);
+	const Eigen::Vector3f clipTopLeft = transformPoint(viewProj, topLeft);
+	const Eigen::Vector3f clipBottomRight = transformPoint(viewProj, bottomRight);
 
-	CHECK_NEAR(DirectX::XMVectorGetX(clipTopLeft), -1.0, tol);
-	CHECK_NEAR(DirectX::XMVectorGetY(clipTopLeft), 1.0, tol);
-	CHECK_NEAR(DirectX::XMVectorGetX(clipBottomRight), 1.0, tol);
-	CHECK_NEAR(DirectX::XMVectorGetY(clipBottomRight), -1.0, tol);
+	CHECK_NEAR(clipTopLeft.x(), -1.0, tol);
+	CHECK_NEAR(clipTopLeft.y(), 1.0, tol);
+	CHECK_NEAR(clipBottomRight.x(), 1.0, tol);
+	CHECK_NEAR(clipBottomRight.y(), -1.0, tol);
 }
 
 TEST_CASE(Camera, MoveTranslatesViewAndResetRestoresIt)
@@ -171,8 +167,7 @@ TEST_CASE(Camera, ResetRestoresOrientationAndNearPlane)
 {
 	Camera camera(eyePos, origin, upDir, viewport);
 
-	DirectX::XMFLOAT4X4 defaultProj;
-	DirectX::XMStoreFloat4x4(&defaultProj, camera.getProjectionTransform());
+	const Eigen::Matrix4f defaultProj = camera.getProjectionTransform();
 	const float defaultNearZ = camera.getNearZ();
 	CHECK(defaultNearZ > 0.0f);
 
@@ -181,28 +176,26 @@ TEST_CASE(Camera, ResetRestoresOrientationAndNearPlane)
 	camera.setNearZ(2.0f);
 	CHECK_EQ(camera.getNearZ(), 2.0f);
 
-	DirectX::XMFLOAT4X4 changedProj;
-	DirectX::XMStoreFloat4x4(&changedProj, camera.getProjectionTransform());
-	CHECK(changedProj.m[2][2] != defaultProj.m[2][2]);
+	const Eigen::Matrix4f changedProj = camera.getProjectionTransform();
+	CHECK(changedProj(2,2) != defaultProj(2,2));
 
 	camera.resetCamera();
 
 	CHECK_EQ(camera.getNearZ(), defaultNearZ);
 	checkCenterRay(camera, eyePos, origin - eyePos);
 
-	DirectX::XMFLOAT4X4 resetProj;
-	DirectX::XMStoreFloat4x4(&resetProj, camera.getProjectionTransform());
+	const Eigen::Matrix4f resetProj = camera.getProjectionTransform();
 	for ( int r = 0; r < 4; ++r )
 	{
 		for ( int c = 0; c < 4; ++c )
-			CHECK_EQ(resetProj.m[r][c], defaultProj.m[r][c]);
+			CHECK_EQ(resetProj(r,c), defaultProj(r,c));
 	}
 }
 
 TEST_CASE(Camera, SetNearZClampsToPositiveValue)
 {
-	// Regression: setNearZ used to clamp to 0, which makes XMMatrixPerspectiveFovRH
-	// assert (NearZ > 0) in Debug builds and yields a singular projection in Release.
+	// Regression: setNearZ used to clamp to 0, which yields a singular
+	// perspective projection (a perspective projection needs nearZ > 0).
 	Camera camera(eyePos, origin, upDir, viewport);
 
 	camera.setNearZ(0.0f);

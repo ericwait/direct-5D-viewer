@@ -62,8 +62,8 @@ bool MessageSetViewRotation::process(ViewerContext& ctx)
 
 	Eigen::Affine3f applyRot = RotationTransform(radians, Eigen::Vector3f(axis.e[0], axis.e[1], axis.e[2]));
 
-	DirectX::XMMATRIX dxMat = ConvertMatrix(applyRot * ConvertMatrix(ctx.renderer->getRootWorldRotation()));
-	ctx.renderer->setWorldRotation(dxMat);
+	// Rotate about the view (camera) axes: applied after the current world rotation
+	ctx.renderer->setWorldRotation(applyRot.matrix() * ctx.renderer->getRootWorldRotation());
 
 	return true;
 }
@@ -79,8 +79,8 @@ bool MessageSetWorldRotation::process(ViewerContext& ctx)
 
 	Eigen::Affine3f applyRot = RotationTransform(radians, Eigen::Vector3f(axis.e[0], axis.e[1], axis.e[2]));
 
-	DirectX::XMMATRIX dxMat = ConvertMatrix((ConvertMatrix(ctx.renderer->getRootWorldRotation()) * applyRot).matrix());
-	ctx.renderer->setWorldRotation(dxMat);
+	// Rotate about the world (data) axes: applied before the current world rotation
+	ctx.renderer->setWorldRotation(ctx.renderer->getRootWorldRotation() * applyRot.matrix());
 
 	return true;
 }

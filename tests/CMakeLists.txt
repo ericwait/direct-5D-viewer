@@ -9,6 +9,7 @@ set(D3dLibTests_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/TestFramework.h
     ${CMAKE_CURRENT_SOURCE_DIR}/TestMain.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/CameraTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/EigenHelpersTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MeshPrimitiveTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/MessageQueueTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ReturnQueueTests.cpp

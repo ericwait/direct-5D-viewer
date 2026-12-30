@@ -1,7 +1,6 @@
 set(D3dLib_SOURCES
     ${D3dLib_DIR}/D3d/Camera.cpp
     ${D3dLib_DIR}/D3d/DepthTarget.cpp
-    ${D3dLib_DIR}/D3d/EigenToFromDirectX.cpp
     ${D3dLib_DIR}/D3d/Material.cpp
     ${D3dLib_DIR}/D3d/MaterialParams.cpp
     ${D3dLib_DIR}/D3d/MeshPrimitive.cpp

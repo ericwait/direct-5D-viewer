@@ -13,6 +13,7 @@
 #include "Global/ViewerContext.h"
 #include "Global/Defines.h"
 #include "D3d/Camera.h"
+#include "D3d/EigenHelpers.h"
 #include "D3d/Renderer.h"
 #include "D3d/SceneNode.h"
 #include "Global/ErrorMsg.h"
@@ -26,7 +27,7 @@
 
 const float numAngles = 720.0f;
 
-const DirectX::XMMATRIX ROT_X = DirectX::XMMatrixRotationY(-1.0f/(numAngles)*DirectX::XM_2PI);
+const Eigen::Matrix4f ROT_X = rotationY(-kTwoPi / numAngles);
 
 void ClientResize(HWND hWnd, int nWidth, int nHeight)
 {
@@ -71,7 +72,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 	bool& altDown = winCtx->altDown;
 	int& previousMouseX = winCtx->previousMouseX;
 	int& previousMouseY = winCtx->previousMouseY;
-	DirectX::XMMATRIX& previousWorldRotation = winCtx->previousWorldRotation;
+	Eigen::Matrix4f& previousWorldRotation = winCtx->previousWorldRotation;
 	float& previousPeel = winCtx->previousPeel;
 	bool& minimized = winCtx->minimized;
 	bool& hullsOn = winCtx->hullsOn;
@@ -148,19 +149,20 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 	case WM_MOUSEMOVE:
 		if(leftButtonDown)
 		{
-			DirectX::XMMATRIX rotX,rotY;
+			Eigen::Matrix4f rotX,rotY;
 			const Vec<int>& viewSize = renderer->viewPortSize(TargetChains::Screen);
 			if(shiftDown)
-				rotX = DirectX::XMMatrixIdentity();
+				rotX = Eigen::Matrix4f::Identity();
 			else
-				rotX = DirectX::XMMatrixRotationY(((float)(iMouseX - previousMouseX) / viewSize.x)*DirectX::XM_2PI*alpha);
+				rotX = rotationY(((float)(iMouseX - previousMouseX) / viewSize.x)*kTwoPi*alpha);
 
 			if(ctrlDown)
-				rotY = DirectX::XMMatrixIdentity();
+				rotY = Eigen::Matrix4f::Identity();
 			else
-				rotY = DirectX::XMMatrixRotationX((-(float)(iMouseY - previousMouseY) / viewSize.y)*DirectX::XM_2PI*alpha);
+				rotY = rotationX((-(float)(iMouseY - previousMouseY) / viewSize.y)*kTwoPi*alpha);
 
-			renderer->setWorldRotation(previousWorldRotation*rotX*rotY);
+			// Applied right-to-left: the rotation at mouse-down, then the horizontal and vertical drags
+			renderer->setWorldRotation(rotY * rotX * previousWorldRotation);
 			renderer->forceUpdate();
 		}
 		break;
@@ -497,8 +499,8 @@ void updateTime(WindowContext& winCtx)
 		{
 			winCtx.lastRotateUpdate = now;
 
-			DirectX::XMMATRIX previousWorldRotation = renderer->getRootWorldRotation();
-			renderer->setWorldRotation(previousWorldRotation*ROT_X);
+			const Eigen::Matrix4f previousWorldRotation = renderer->getRootWorldRotation();
+			renderer->setWorldRotation(ROT_X * previousWorldRotation);
 
 			renderer->forceUpdate();
 		}

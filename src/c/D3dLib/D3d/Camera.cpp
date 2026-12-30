@@ -8,9 +8,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/Camera.h"
+#include "D3d/EigenHelpers.h"
 #include "Global/Defines.h"
 
-const float Camera::fovY = DirectX::XM_PI / 4.0f;
+const float Camera::fovY = kPi / 4.0f;
 const float Camera::farPlane = 25.0f;
 const float Camera::defNearPlane = 0.1f;
 
@@ -38,8 +39,8 @@ void Camera::move(Vec<float> delta)
 
 void Camera::setNearZ(float val)
 {
-	// XMMatrixPerspectiveFovRH requires NearZ > 0 (it asserts in Debug builds and
-	// produces a degenerate projection otherwise), so clamp to a small positive value.
+	// A perspective projection requires nearZ > 0 (it is singular otherwise),
+	// so clamp to a small positive value.
 	constexpr float minNearZ = 1e-4f;
 	nearZ = MAX(val, minNearZ);
 	updateProjectionTransform();
@@ -76,7 +77,7 @@ void Camera::setUpDirection(Vec<float> upDirectionIn)
 
 void Camera::updateProjectionTransform()
 {
-	projectionTransform = ConvertMatrix(DirectX::XMMatrixPerspectiveFovRH(fovY, (float)viewportSize.x/viewportSize.y, nearZ, farPlane));
+	projectionTransform = perspectiveFovRH_ZO(fovY, (float)viewportSize.x/viewportSize.y, nearZ, farPlane);
 }
 
 void Camera::setViewportSize(Vec<int> viewportSizeIn)
@@ -99,34 +100,23 @@ void Camera::setCamera(Vec<float> cameraPositionIn, Vec<float> lookPositionIn, V
 
 void Camera::getRay(int iMouseX, int iMouseY, Vec<float>& pointOut, Vec<float>& directionOut)
 {
-	DirectX::XMFLOAT3 getVal(1,0,0);
-	DirectX::XMVECTOR getVec = DirectX::XMLoadFloat3(&getVal);
-	DirectX::XMVECTOR vals = DirectX::XMVector3TransformNormal(getVec,ConvertMatrix(projectionTransform));
-	float widthDiv = DirectX::XMVectorGetX(vals);
+	const float widthDiv = projectionTransform(0,0);
+	const float heightDiv = projectionTransform(1,1);
 
-	getVal = DirectX::XMFLOAT3(0,1,0);
-	getVec = DirectX::XMLoadFloat3(&getVal);
-	vals = DirectX::XMVector3TransformNormal(getVec, ConvertMatrix(projectionTransform));
-	float heightDiv = DirectX::XMVectorGetY(vals);
+	// Direction through the pixel in view space (looking down -Z)
+	const Eigen::Vector3f viewSpaceDir(
+		( ( ( 2.0f * iMouseX ) / viewportSize.x ) - 1 ) / widthDiv,
+		-( ( ( 2.0f * iMouseY ) / viewportSize.y ) - 1 ) / heightDiv,
+		-1.0f);
 
-	DirectX::XMFLOAT3 v;
-	v.x = ( ( ( 2.0f * iMouseX ) / viewportSize.x ) - 1 ) / widthDiv;
-	v.y = -( ( ( 2.0f * iMouseY ) / viewportSize.y ) - 1 ) / heightDiv;
-	v.z = -1.0f;
+	// Inverted in double precision: see getVolUnitsPerPix()
+	const Eigen::Matrix4f invView = viewTransform.cast<double>().inverse().cast<float>();
 
-	DirectX::XMVECTOR Det;
-	DirectX::XMMATRIX m(DirectX::XMMatrixInverse(&Det, ConvertMatrix(viewTransform)));
+	const Eigen::Vector3f pickRayDir = transformNormal(invView, viewSpaceDir);
+	const Eigen::Vector3f pickRayOrig = transformPoint(invView, Eigen::Vector3f::Zero());
 
-	DirectX::XMFLOAT3 vLoad(0,0,1);
-	DirectX::XMVECTOR vViewSpaceDir = DirectX::XMLoadFloat3(&v);
-	vLoad = DirectX::XMFLOAT3(0,0,0);
-	DirectX::XMVECTOR vViewSpaceOrig = DirectX::XMLoadFloat3(&vLoad);
-
-	DirectX::XMVECTOR vPickRayDir = DirectX::XMVector3TransformNormal(vViewSpaceDir,m);
-	DirectX::XMVECTOR vPickRayOrig = DirectX::XMVector3TransformCoord(vViewSpaceOrig,m);
-
-	pointOut = Vec<float>(DirectX::XMVectorGetX(vPickRayOrig),DirectX::XMVectorGetY(vPickRayOrig),DirectX::XMVectorGetZ(vPickRayOrig));
-	directionOut = Vec<float>(DirectX::XMVectorGetX(vPickRayDir),DirectX::XMVectorGetY(vPickRayDir),DirectX::XMVectorGetZ(vPickRayDir));
+	pointOut = Vec<float>(pickRayOrig.x(), pickRayOrig.y(), pickRayOrig.z());
+	directionOut = Vec<float>(pickRayDir.x(), pickRayDir.y(), pickRayDir.z());
 }
 
 float Camera::getVolUnitsPerPix() const
@@ -139,40 +129,27 @@ float Camera::getVolUnitsPerPix() const
 	if ( z < 0.0f || projOrg.w() < 0.0f )
 		z = 0.0f;
 
-	DirectX::XMFLOAT3 unitOutPt_f(2.0f/viewportSize.x, 0.0f, z);
-	DirectX::XMFLOAT3 unitOrigPt_f(0.0f, 0.0f, z);
-	DirectX::XMVECTOR unitOutPt_v = DirectX::XMLoadFloat3(&unitOutPt_f);
-	DirectX::XMVECTOR unitOrigPt_v = DirectX::XMLoadFloat3(&unitOrigPt_f);
+	const Eigen::Vector3f unitOutPt(2.0f/viewportSize.x, 0.0f, z);
+	const Eigen::Vector3f unitOrigPt(0.0f, 0.0f, z);
 
-	DirectX::XMVECTOR det;
-	DirectX::XMMATRIX invProjection = DirectX::XMMatrixInverse(&det, ConvertMatrix(projectionTransform));
-	
-	DirectX::XMMATRIX invView = DirectX::XMMatrixInverse(&det, ConvertMatrix(viewTransform));
+	// Invert in double precision: pixel-scale transforms (e.g. TextCamera's view,
+	// determinant ~1e-8) are well-conditioned but lose accuracy in a float inverse.
+	const Eigen::Matrix4f invProjection = projectionTransform.cast<double>().inverse().cast<float>();
+	const Eigen::Matrix4f invView = viewTransform.cast<double>().inverse().cast<float>();
 
-	DirectX::XMVECTOR wOutVec = DirectX::XMVector3TransformCoord(unitOutPt_v,invProjection);
-	DirectX::XMVECTOR wOrigVec = DirectX::XMVector3TransformCoord(unitOrigPt_v, invProjection);
-	DirectX::XMVECTOR spltW = DirectX::XMVectorSplatW(wOutVec);
-	DirectX::XMVECTOR normOut = DirectX::XMVectorDivide(wOutVec, spltW);
-	DirectX::XMVECTOR normOrig = DirectX::XMVectorDivide(wOrigVec, spltW);
+	// One pixel step in clip space -> view space -> world/volume space
+	const Eigen::Vector3f viewStep = transformPoint(invProjection, unitOutPt) - transformPoint(invProjection, unitOrigPt);
+	const Eigen::Vector3f pixSizeVec = transformNormal(invView, viewStep);
 
-	DirectX::XMVECTOR subVec = DirectX::XMVectorSubtract(normOut,normOrig);
-
-	DirectX::XMVECTOR pixSizeVec = DirectX::XMVector3TransformNormal(subVec, invView);
-	float vecLength = DirectX::XMVectorGetX(DirectX::XMVector3Length(pixSizeVec));
-
-	return vecLength;
+	return pixSizeVec.norm();
 }
 
 void Camera::updateViewTransform()
 {
-	DirectX::XMFLOAT3 eye(cameraPosition.x,cameraPosition.y,cameraPosition.z);
-	DirectX::FXMVECTOR eyeVec = DirectX::XMLoadFloat3(&eye);
-	DirectX::XMFLOAT3 focus(lookPosition.x,lookPosition.y,lookPosition.z);
-	DirectX::FXMVECTOR focusVec = DirectX::XMLoadFloat3(&focus);
-	DirectX::XMFLOAT3 up(upDirection.x,upDirection.y,upDirection.z);
-	DirectX::FXMVECTOR upVec = DirectX::XMLoadFloat3(&up);
-
-	viewTransform = ConvertMatrix(DirectX::XMMatrixLookAtRH(eyeVec,focusVec,upVec));
+	viewTransform = lookAtRH(
+		Eigen::Vector3f(cameraPosition.x, cameraPosition.y, cameraPosition.z),
+		Eigen::Vector3f(lookPosition.x, lookPosition.y, lookPosition.z),
+		Eigen::Vector3f(upDirection.x, upDirection.y, upDirection.z));
 }
 
 
@@ -196,8 +173,9 @@ void OrthoCamera::updateProjectionTransform()
 	float ctrY = ((widgetPixSize + widgetPixSpacing) / ((float)viewportSize.y / 2.0f)) - 1.0f;
 	float ctrX = ((widgetPixSize + widgetPixSpacing) / ((float)viewportSize.x / 2.0f)) - 1.0f;
 
-	projectionTransform = ConvertMatrix(DirectX::XMMatrixOrthographicRH(aspectRatio*orthoHeight, orthoHeight, 0.01f, 100.0f)
-		* DirectX::XMMatrixScaling(widgetScale, widgetScale, 1.0f) * DirectX::XMMatrixTranslation(ctrX, ctrY, 0.0f));
+	// Applied right-to-left: project, shrink to the widget size, then move to the corner
+	projectionTransform = translation(ctrX, ctrY, 0.0f) * scaling(widgetScale, widgetScale, 1.0f)
+		* orthographicRH_ZO(aspectRatio*orthoHeight, orthoHeight, 0.01f, 100.0f);
 }
 
 
@@ -219,14 +197,18 @@ void TextCamera::updateViewTransform()
 	Vec<float> pixScale(nearX/viewportSize.x, nearY/viewportSize.y, 1.0f);
 	Vec<float> offset(-nearX/2.0f, nearY/2.0f, -nearZ);
 
-	Eigen::Affine3f newTransform = Eigen::Translation3f(offset.x, offset.y, offset.z)
-								* Eigen::Scaling(pixScale.x, -pixScale.y, pixScale.z);
-
-	viewTransform = newTransform.matrix();
+	// Pixel coordinates (y down) -> view space on the near plane: translation * scale
+	viewTransform = Eigen::Matrix4f::Identity();
+	viewTransform(0,0) = pixScale.x;
+	viewTransform(1,1) = -pixScale.y;
+	viewTransform(2,2) = pixScale.z;
+	viewTransform(0,3) = offset.x;
+	viewTransform(1,3) = offset.y;
+	viewTransform(2,3) = offset.z;
 }
 
 void TextCamera::updateProjectionTransform()
 {
 	updateViewTransform();
-	projectionTransform = ConvertMatrix(DirectX::XMMatrixPerspectiveFovRH(fovY, (float)viewportSize.x/viewportSize.y, nearZ, farPlane));
+	projectionTransform = perspectiveFovRH_ZO(fovY, (float)viewportSize.x/viewportSize.y, nearZ, farPlane);
 }

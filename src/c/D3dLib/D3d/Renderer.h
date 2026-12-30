@@ -13,7 +13,6 @@
 
 #include <d3d11.h>
 #include <DXGI1_2.h>
-#include <DirectXMath.h>
 
 #include <Eigen/Dense>
 
@@ -90,11 +89,15 @@ public:
 
 	struct VertexShaderConstBuffer
 	{
-		DirectX::XMMATRIX worldTransform;
-		DirectX::XMMATRIX viewTransform;
-		DirectX::XMMATRIX projectionTransform;
-		DirectX::XMFLOAT4 depthPeelPlanes;
+		// The shaders use mul(rowVector, matrix), so each of these holds the
+		// TRANSPOSE of the column-vector transform (assign M.transpose()).
+		Eigen::Matrix4f worldTransform;
+		Eigen::Matrix4f viewTransform;
+		Eigen::Matrix4f projectionTransform;
+		Eigen::Vector4f depthPeelPlanes;
 	};
+	// Must match the VSConstantBuffer layout in the HLSL shaders byte-for-byte
+	static_assert(sizeof(VertexShaderConstBuffer) == 208);
 
 	static const float cornerVolumeDist;
 
@@ -137,7 +140,7 @@ public:
 	void initVolumeInfo(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physSize, bool columnMajor);
 
 	void setWorldOrigin(Vec<float> org);
-	void setWorldRotation(DirectX::XMMATRIX rotation);
+	void setWorldRotation(const Eigen::Matrix4f& rotation);
 	void resetRootWorldTransform();
 	
 	void setDpiScale(int scale, TargetChains selectChain);
@@ -169,7 +172,7 @@ public:
 		const std::map<std::string,std::string>& variables = std::map<std::string,std::string>());
 
 	VolumeInfo* getVolumeInfo(){ return volInfo; }
-	DirectX::XMMATRIX getRootWorldRotation();
+	Eigen::Matrix4f getRootWorldRotation();
 
 	int getPolygon(Vec<float> pnt, Vec<float> direction);
 	float getClipChunkPercent(){return clipChunkPercent;}

@@ -16,7 +16,6 @@
 
 #include "Eigen/Eigen"
 
-#include <DirectXMath.h>
 #include <vector>
 #include <queue>
 
@@ -41,8 +40,9 @@ public:
 	virtual void attachToParentNode(SceneNode* parent);
 	void detatchFromParentNode();
 
-	void setLocalToParent(DirectX::XMMATRIX transform);
-	DirectX::XMMATRIX getLocalToWorldTransform() const;
+	// All transforms are column-vector matrices: localToWorld = parentToWorld * localToParent
+	void setLocalToParent(const Eigen::Matrix4f& transform);
+	Eigen::Matrix4f getLocalToWorldTransform() const;
 
 	virtual bool isRenderable(){return false;}
 	virtual SceneNode* pickNode(Vec<float> pnt, Vec<float> direction, GraphicObjectTypes filter, float& depthOut);
@@ -66,7 +66,7 @@ protected:
 	virtual void detatchChildNode(SceneNode* child);
 
 	virtual const std::vector<SceneNode*>& getChildren();
-	virtual void updateTransforms(DirectX::XMMATRIX parentToWorldIn);
+	virtual void updateTransforms(const Eigen::Matrix4f& parentToWorldIn);
 	virtual void requestUpdate();
 
 	void updateAddTypes();
@@ -75,8 +75,8 @@ protected:
 	virtual void addTypes(const Histogram& deltas);
 	virtual void subtractTypes(const Histogram& deltas);
 
-	DirectX::XMMATRIX localToParentTransform;
-	DirectX::XMMATRIX parentToWorld;
+	Eigen::Matrix4f localToParentTransform;
+	Eigen::Matrix4f parentToWorld;
 
 	// Scene graph
 	SceneNode* parentNode;
@@ -112,14 +112,14 @@ public:
 	virtual bool isRenderable(){return renderable;}
 	virtual SceneNode* pickNode(Vec<float> pnt, Vec<float> direction, GraphicObjectTypes filter, float& depthOut);
 
-	DirectX::XMMATRIX getLocalToWorld() const {return localToWorld;};
+	const Eigen::Matrix4f& getLocalToWorld() const {return localToWorld;};
 
 	std::shared_ptr<MeshPrimitive>& getMesh(){return mesh;}
 	std::shared_ptr<Material>& getMaterial(){return material;}
 
 protected:
 	virtual bool addChildNode(SceneNode* child) { return false; }; //TODO: should probably be an error
-	virtual void updateTransforms(DirectX::XMMATRIX parentToWorldIn);
+	virtual void updateTransforms(const Eigen::Matrix4f& parentToWorldIn);
 
 	virtual bool addEntries(NodeRegistry* registry);
 	virtual bool removeEntries(NodeRegistry* registry);
@@ -127,7 +127,7 @@ private:
 	GraphicObjectNode();
 
 	// TODO: Should this be in the material?
-	DirectX::XMMATRIX localToWorld;
+	Eigen::Matrix4f localToWorld;
 
 	bool renderable;
 
@@ -179,15 +179,15 @@ public:
 	virtual SceneNode* pickNode(Vec<float> pnt, Vec<float> direction, GraphicObjectTypes filter, float& depthOut){return NULL;}
 
 	// Transform updates
-	DirectX::XMMATRIX getWorldRotation();
+	Eigen::Matrix4f getWorldRotation();
 
 	void resetWorldTransform();
 	void updateTranslation(Vec<float> origin);
-	void updateRotation(DirectX::XMMATRIX& rotation);
+	void updateRotation(const Eigen::Matrix4f& rotation);
 
 protected:
 	virtual bool addChildNode(SceneNode* child);
-	void updateTransforms(DirectX::XMMATRIX parentToWorldIn);
+	void updateTransforms(const Eigen::Matrix4f& parentToWorldIn);
 
 	void clearSectionNodes(Renderer::Section section);
 
@@ -197,7 +197,7 @@ private:
 	ViewerContext* context;
 
 	Vec<float> origin;
-	DirectX::XMMATRIX rootRotationMatrix;
+	Eigen::Matrix4f rootRotationMatrix;
 
 	NodeRegistry registry[GraphicObjectTypes::NumGO];
 

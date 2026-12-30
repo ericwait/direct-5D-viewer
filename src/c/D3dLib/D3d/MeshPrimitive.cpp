@@ -320,10 +320,8 @@ ViewAlignedPlanes::ViewAlignedPlanes(Renderer* renderer, Vec<size_t> volDims, Ve
 	initializeResources();
 }
 
-DirectX::XMMATRIX ViewAlignedPlanes::computeLocalToWorld(DirectX::XMMATRIX parentToWorld_dx)
+Eigen::Matrix4f ViewAlignedPlanes::computeLocalToWorld(const Eigen::Matrix4f& parentToWorld)
 {
-	Eigen::Matrix4f parentToWorld = ConvertMatrix(parentToWorld_dx);
-
 	Eigen::Matrix4f textureCoordinateCorrection;
 	textureCoordinateCorrection<<
 		0.0f, 1.0f, 0.0f, 0.0f,
@@ -341,7 +339,7 @@ DirectX::XMMATRIX ViewAlignedPlanes::computeLocalToWorld(DirectX::XMMATRIX paren
 	compute *= Eigen::Scaling(2.0f, 2.0f, 2.0f);
 	compute *= Eigen::Translation3f(-0.5f, -0.5f, -0.5f);
 
-	return ConvertMatrix(compute.matrix());
+	return compute.matrix();
 }
 
 void ViewAlignedPlanes::buildViewAlignedPlanes(Vec<size_t> volDims, std::vector<Vec<uint32_t>>& faces,

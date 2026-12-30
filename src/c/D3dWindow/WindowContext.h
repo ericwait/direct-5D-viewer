@@ -13,7 +13,7 @@
 #undef max
 #undef min
 
-#include <DirectXMath.h>
+#include <Eigen/Dense>
 
 #include <chrono>
 #include <string>
@@ -53,7 +53,7 @@ struct WindowContext
 	bool altDown{false};
 	int previousMouseX{0};
 	int previousMouseY{0};
-	DirectX::XMMATRIX previousWorldRotation{DirectX::XMMatrixIdentity()};
+	Eigen::Matrix4f previousWorldRotation{Eigen::Matrix4f::Identity()};
 	float previousPeel{1.0f};
 	bool minimized{false};
 	bool hullsOn{true};

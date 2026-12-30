@@ -8,6 +8,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/Material.h"
+#include "D3d/EigenHelpers.h"
 
 Material::Material(Renderer* rendererIn)
 	: renderer(rendererIn), shaderIdx(-1), rasterState(NULL)
@@ -145,31 +146,25 @@ StaticVolumeTextureMaterial::StaticVolumeTextureMaterial(Renderer* rendererIn, i
 	setShader("ViewAlignedVolumePS", "ViewAlignedVolumePS", vars);
 }
 
-void StaticVolumeTextureMaterial::updateTransformParams(DirectX::XMMATRIX localToWorld, DirectX::XMMATRIX view, DirectX::XMMATRIX projection)
+void StaticVolumeTextureMaterial::updateTransformParams(const Eigen::Matrix4f& localToWorld, const Eigen::Matrix4f& view, const Eigen::Matrix4f& projection)
 {
-	DirectX::XMVECTOR det;
-	DirectX::XMMATRIX invParentWorld = DirectX::XMMatrixInverse(&det,localToWorld);
+	Eigen::Matrix4f handedCorrection;
+	handedCorrection <<
+		0.0f, 1.0f, 0.0f, 0.0f,
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 0.0f, 1.0f;
 
-	DirectX::XMMATRIX handedCorrection(0.0f,1.0f,0.0f,0.0f,
-		1.0f,0.0f,0.0f,0.0f,
-		0.0f,0.0f,1.0f,0.0f,
-		0.0f,0.0f,0.0f,1.0f);
+	// Applied right-to-left: world -> local, swap x/y for the texture layout, then scale to one texel
+	const Eigen::Matrix4f trans = scaling(1.0f/dims.x,1.0f/dims.y,1.0f/dims.z) * handedCorrection * localToWorld.inverse();
 
-	DirectX::XMFLOAT3 vec(1.0f,0.0f,0.0f);
-	DirectX::XMVECTOR vecU = DirectX::XMLoadFloat3(&vec);
-	DirectX::XMMATRIX trans = invParentWorld * handedCorrection * DirectX::XMMatrixScaling(1.0f/dims.x,1.0f/dims.y,1.0f/dims.z);
+	const Eigen::Vector3f xVec = transformNormal(trans, Eigen::Vector3f::UnitX());
+	const Eigen::Vector3f yVec = transformNormal(trans, Eigen::Vector3f::UnitY());
+	const Eigen::Vector3f zVec = transformNormal(trans, Eigen::Vector3f::UnitZ());
 
-	Vec<float> xDir, yDir, zDir;
-	DirectX::XMVECTOR vecO = DirectX::XMVector3TransformNormal(vecU,trans);
-	xDir = Vec<float>(DirectX::XMVectorGetX(vecO),DirectX::XMVectorGetY(vecO),DirectX::XMVectorGetZ(vecO));
-	vec = DirectX::XMFLOAT3(0.0f,1.0f,0.0f);
-	vecU = DirectX::XMLoadFloat3(&vec);
-	vecO = DirectX::XMVector3TransformNormal(vecU,trans);
-	yDir = Vec<float>(DirectX::XMVectorGetX(vecO),DirectX::XMVectorGetY(vecO),DirectX::XMVectorGetZ(vecO));
-	vec = DirectX::XMFLOAT3(0.0f,0.0f,1.0f);
-	vecU = DirectX::XMLoadFloat3(&vec);
-	vecO = DirectX::XMVector3TransformNormal(vecU,trans);
-	zDir = Vec<float>(DirectX::XMVectorGetX(vecO),DirectX::XMVectorGetY(vecO),DirectX::XMVectorGetZ(vecO));
+	const Vec<float> xDir(xVec.x(),xVec.y(),xVec.z());
+	const Vec<float> yDir(yVec.x(),yVec.y(),yVec.z());
+	const Vec<float> zDir(zVec.x(),zVec.y(),zVec.z());
 
 	typedParams<StaticVolumeParams>()->setGradientSampleDir(xDir,yDir,zDir);
 }

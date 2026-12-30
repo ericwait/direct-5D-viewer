@@ -12,6 +12,7 @@
 #include "D3d/Material.h"
 #include "D3d/MaterialParams.h"
 #include "D3d/Camera.h"
+#include "D3d/EigenHelpers.h"
 #include "D3d/Timer.h"
 #include "D3d/RenderTarget.h"
 #include "D3d/DepthTarget.h"
@@ -1090,11 +1091,12 @@ void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, f
 	//Vertex Shader setup
 	VertexShaderConstBuffer vcb;
 
-	vcb.projectionTransform = DirectX::XMMatrixTranspose(camera->getProjectionTransform());
-	vcb.viewTransform = DirectX::XMMatrixTranspose(camera->getViewTransform());
-	vcb.worldTransform = DirectX::XMMatrixTranspose(node->getLocalToWorld());
-	vcb.depthPeelPlanes.x = frontClip;
-	vcb.depthPeelPlanes.y = backClip;
+	// Eigen stores column-major and the shaders compute mul(Pos, World), so the
+	// transpose puts each row of the column-vector matrix where HLSL reads a column.
+	vcb.projectionTransform = camera->getProjectionTransform().transpose();
+	vcb.viewTransform       = camera->getViewTransform().transpose();
+	vcb.worldTransform      = node->getLocalToWorld().transpose();
+	vcb.depthPeelPlanes = Eigen::Vector4f(frontClip, backClip, 0.0f, 0.0f);
 	updateShaderParams(&vcb,vertexShaderConstBuffer);
 
 	if ( boundVertexShader != vertShader )
@@ -1133,7 +1135,6 @@ void Renderer::renderLabel(TargetChains chain, const Camera* camera, const Graph
 	if ( node->getLabel().length() == 0 )
 		return;
 
-	DirectX::XMVECTOR v2D={0.,0.,0.,0.};
 	Vec<int> pos(0,0,0);
 
 	Color bgColor = node->mesh->getColor();
@@ -1143,17 +1144,16 @@ void Renderer::renderLabel(TargetChains chain, const Camera* camera, const Graph
 		fgColor = Color(0.0f,0.0f,0.0f,1.0f);
 
 	Vec<float> centerOfmassVec = node->mesh->getCenterOfMass();
-	DirectX::XMFLOAT3 centerOfmass(centerOfmassVec.x,centerOfmassVec.y,centerOfmassVec.z);
-	DirectX::XMVECTOR com = DirectX::XMLoadFloat3(&centerOfmass);
+	const Eigen::Vector3f com(centerOfmassVec.x,centerOfmassVec.y,centerOfmassVec.z);
 
 	const Vec<int>& size = getViewportSize(chain);
 	//const Vec<int>& size = viewportSize[chain];
 
-	v2D = DirectX::XMVector3Project(com,0.0f,0.0f,(float)size.x,(float)size.y,0.0f,1.0f,
+	const Eigen::Vector3f v2D = projectPoint(com,0.0f,0.0f,(float)size.x,(float)size.y,0.0f,1.0f,
 		camera->getProjectionTransform(),camera->getViewTransform(),node->getLocalToWorld());
 
-	pos.x = (int)DirectX::XMVectorGetX(v2D);
-	pos.y = (int)DirectX::XMVectorGetY(v2D);
+	pos.x = (int)v2D.x();
+	pos.y = (int)v2D.y();
 
 	textRenderer->drawString(node->getLabel(), pos, fgColor, bgColor);
 }
@@ -1639,7 +1639,7 @@ void Renderer::initVolumeInfo(int numFrames, int numChannels, Vec<size_t> dims, 
 	volInfo = new VolumeInfo(this, numFrames, numChannels, dims, physSize, columnMajor);
 }
 
-DirectX::XMMATRIX Renderer::getRootWorldRotation()
+Eigen::Matrix4f Renderer::getRootWorldRotation()
 {
 	return rootScene->getWorldRotation();
 }
@@ -1785,7 +1785,7 @@ void Renderer::setWorldOrigin(Vec<float> org)
 	rootScene->updateTranslation(org);
 }
 
-void Renderer::setWorldRotation(DirectX::XMMATRIX rotation)
+void Renderer::setWorldRotation(const Eigen::Matrix4f& rotation)
 {
 	rootScene->updateRotation(rotation);
 }

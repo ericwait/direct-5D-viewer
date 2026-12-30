@@ -5,7 +5,7 @@ MaterialParameters::MaterialParameters(Renderer* rendererIn)
 	: renderer(rendererIn), constBuffer(NULL)
 {
 	// Default to lighting on, attenuation off
-	addParam<DirectX::XMFLOAT4>("flags", DirectX::XMFLOAT4(1.0,0.0,0.0,0.0), "Render flags: (lighting, attenuation, reserved, reserved)");
+	addParam<Eigen::Vector4f>("flags", Eigen::Vector4f(1.0f,0.0f,0.0f,0.0f), "Render flags: (lighting, attenuation, reserved, reserved)");
 }
 
 void MaterialParameters::clearParams()
@@ -22,12 +22,12 @@ MaterialParameters::~MaterialParameters()
 
 void MaterialParameters::setLightOn(bool on)
 {
-	ref<DirectX::XMFLOAT4>("flags").x = ((on) ? 1.0f : 0.0f);
+	ref<Eigen::Vector4f>("flags").x() = ((on) ? 1.0f : 0.0f);
 }
 
 void MaterialParameters::setAttenuationOn(bool on)
 {
-	ref<DirectX::XMFLOAT4>("flags").y = ((on) ? 1.0f : 0.0f);
+	ref<Eigen::Vector4f>("flags").y() = ((on) ? 1.0f : 0.0f);
 }
 
 
@@ -43,12 +43,12 @@ DefaultParams::DefaultParams(Renderer* rendererIn)
 PolygonParams::PolygonParams(Renderer* rendererIn)
 	: MaterialParameters(rendererIn)
 {
-	addParam<DirectX::XMFLOAT4>("colorModifier", DirectX::XMFLOAT4(1.0f,1.0f,1.0f,1.0f), "Multiplier on vertex color");
+	addParam<Eigen::Vector4f>("colorModifier", Eigen::Vector4f(1.0f,1.0f,1.0f,1.0f), "Multiplier on vertex color");
 }
 
 void PolygonParams::setColorModifier(Vec<float> colorMod, float alphaMod)
 {
-	ref<DirectX::XMFLOAT4>("colorModifier") = DirectX::XMFLOAT4(colorMod.x,colorMod.y,colorMod.z,alphaMod);
+	ref<Eigen::Vector4f>("colorModifier") = Eigen::Vector4f(colorMod.x,colorMod.y,colorMod.z,alphaMod);
 }
 
 
@@ -77,9 +77,9 @@ void VolumeParams::resetChannels(int numChannelsIn)
 {
 	numChannels = numChannelsIn;
 
-	addParamArray<DirectX::XMFLOAT4>("transferFunctions", numChannels, "Array of transfer function params");
-	addParamArray<DirectX::XMFLOAT4>("ranges", numChannels, "Max and min for transfer functions");
-	addParamArray<DirectX::XMFLOAT4>("channelColors", numChannels, "Color values for each channel");
+	addParamArray<Eigen::Vector4f>("transferFunctions", numChannels, "Array of transfer function params");
+	addParamArray<Eigen::Vector4f>("ranges", numChannels, "Max and min for transfer functions");
+	addParamArray<Eigen::Vector4f>("channelColors", numChannels, "Color values for each channel");
 
 	setDefaultParams();
 }
@@ -99,17 +99,17 @@ void VolumeParams::setDefaultParams()
 
 void VolumeParams::setTransferFunction(int channel, Vec<float> transferFunction)
 {
-	ptr<DirectX::XMFLOAT4>("transferFunctions")[channel] = DirectX::XMFLOAT4(transferFunction.x, transferFunction.y, transferFunction.z, 0.0f);
+	ptr<Eigen::Vector4f>("transferFunctions")[channel] = Eigen::Vector4f(transferFunction.x, transferFunction.y, transferFunction.z, 0.0f);
 }
 
 void VolumeParams::setRange(int channel, Vec<float> ranges)
 {
-	ptr<DirectX::XMFLOAT4>("ranges")[channel] = DirectX::XMFLOAT4(ranges.x, ranges.y, ranges.z, 0.0f);
+	ptr<Eigen::Vector4f>("ranges")[channel] = Eigen::Vector4f(ranges.x, ranges.y, ranges.z, 0.0f);
 }
 
 void VolumeParams::setColor(int channel, Vec<float> color, float alphaMod)
 {
-	ptr<DirectX::XMFLOAT4>("channelColors")[channel] = DirectX::XMFLOAT4(color.x, color.y, color.z, alphaMod);
+	ptr<Eigen::Vector4f>("channelColors")[channel] = Eigen::Vector4f(color.x, color.y, color.z, alphaMod);
 }
 
 
@@ -118,7 +118,7 @@ void VolumeParams::setColor(int channel, Vec<float> color, float alphaMod)
 StaticVolumeParams::StaticVolumeParams(Renderer* rendererIn, int numChannelsIn)
 	: VolumeParams(rendererIn,numChannelsIn)
 {
-	addParamArray<DirectX::XMFLOAT4>("gradientDir", 3, "Local sample coordinate system for lighting normals.");
+	addParamArray<Eigen::Vector4f>("gradientDir", 3, "Local sample coordinate system for lighting normals.");
 }
 
 StaticVolumeParams::StaticVolumeParams(Renderer* rendererIn)
@@ -127,7 +127,7 @@ StaticVolumeParams::StaticVolumeParams(Renderer* rendererIn)
 
 void StaticVolumeParams::setGradientSampleDir(Vec<float> xDir, Vec<float> yDir, Vec<float> zDir)
 {
-	ptr<DirectX::XMFLOAT4>("gradientDir")[0] = DirectX::XMFLOAT4(xDir.x, xDir.y, xDir.z, 0.0f);
-	ptr<DirectX::XMFLOAT4>("gradientDir")[1] = DirectX::XMFLOAT4(yDir.x, yDir.y, yDir.z, 0.0f);
-	ptr<DirectX::XMFLOAT4>("gradientDir")[2] = DirectX::XMFLOAT4(zDir.x, zDir.y, zDir.z, 0.0f);
+	ptr<Eigen::Vector4f>("gradientDir")[0] = Eigen::Vector4f(xDir.x, xDir.y, xDir.z, 0.0f);
+	ptr<Eigen::Vector4f>("gradientDir")[1] = Eigen::Vector4f(yDir.x, yDir.y, yDir.z, 0.0f);
+	ptr<Eigen::Vector4f>("gradientDir")[2] = Eigen::Vector4f(zDir.x, zDir.y, zDir.z, 0.0f);
 }
