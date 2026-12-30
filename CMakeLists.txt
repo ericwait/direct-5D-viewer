@@ -1,8 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Setup vcpkg script with CMake (note: should be placed before project() call)
-set(VCPKG_TARGET_TRIPLET "$ENV{VCPKG_DEFAULT_TRIPLET}" CACHE STRING "Vcpkg target triplet (defaults to $ENV{VCPKG_DEFAULT_TRIPLET})")
-set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "vcpkg toolchain file")
+# Setup vcpkg script with CMake when VCPKG_ROOT is configured (must precede project())
+if(NOT DEFINED VCPKG_TARGET_TRIPLET AND DEFINED ENV{VCPKG_DEFAULT_TRIPLET} AND NOT "$ENV{VCPKG_DEFAULT_TRIPLET}" STREQUAL "")
+    set(VCPKG_TARGET_TRIPLET "$ENV{VCPKG_DEFAULT_TRIPLET}" CACHE STRING "Vcpkg target triplet (defaults to $ENV{VCPKG_DEFAULT_TRIPLET})")
+endif()
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE AND DEFINED ENV{VCPKG_ROOT} AND EXISTS "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake" CACHE STRING "vcpkg toolchain file")
+endif()
 
 # Set project name and specify supported languages
 project(d3dViewer LANGUAGES C CXX VERSION 0.1.0)

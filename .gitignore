@@ -38,7 +38,10 @@ src/c/d3dViewer.VC.opendb
 *.db
 *.h5
 *.json
+!vcpkg.json
+!CMakePresets.json
 *.bmp
 
 *.ipch
 build
+.vs/

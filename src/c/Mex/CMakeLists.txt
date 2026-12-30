@@ -22,7 +22,6 @@ set(MexLib_SOURCES
     ${Mex_DIR}/MexResetView.cpp
     ${Mex_DIR}/MexSetBackColor.cpp
     ${Mex_DIR}/MexSetBorderColor.cpp
-    ${Mex_DIR}/MexSetBorderColor.cpp
     ${Mex_DIR}/MexSetCapturePath.cpp
     ${Mex_DIR}/MexSetCaptureSize.cpp
     ${Mex_DIR}/MexSetDpiScale.cpp

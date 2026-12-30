@@ -34,7 +34,25 @@ set(Messages_SOURCES
     ${Messages_DIR}/ViewerGlobals.cpp
 )
 
-find_package(Eigen3 3.4 CONFIG REQUIRED)
+find_package(Eigen3 3.4 CONFIG QUIET)
+if(NOT Eigen3_FOUND)
+    message(STATUS "Eigen3 3.4 not found via find_package; fetching header-only Eigen 3.4.0 via FetchContent")
+    include(FetchContent)
+    FetchContent_Declare(
+        Eigen3
+        URL https://gitlab.com/libeigen/eigen/-/archive/3.4.0/eigen-3.4.0.tar.gz
+        URL_HASH SHA256=8586084f71f9bde545ee7fa6d00288b264a2b7ac3607b974e54d13e7162c1c72
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR Eigen
+    )
+    FetchContent_MakeAvailable(Eigen3)
+    if(NOT TARGET Eigen3::Eigen)
+        add_library(Eigen3::Eigen INTERFACE IMPORTED)
+        set_target_properties(Eigen3::Eigen PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "${eigen3_SOURCE_DIR}"
+        )
+    endif()
+endif()
 
 # Library sources
 add_library(D3dLib STATIC ${D3dLib_SOURCES} ${Global_SOURCES} ${Messages_SOURCES})
