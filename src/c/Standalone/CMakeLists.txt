@@ -1,8 +1,6 @@
 set(Window_SOURCES
     ${D3dWindow_DIR}/Initialization.cpp
     ${D3dWindow_DIR}/MessageProcessor.cpp
-    ${D3dWindow_DIR}/ModuleInfo.cpp
-    ${D3dWindow_DIR}/WindowMessages.cpp
 )
 
 # Create an executable from Standalone.cpp

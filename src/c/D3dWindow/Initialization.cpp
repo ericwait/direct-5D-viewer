@@ -7,27 +7,22 @@
 // See the LICENSE file in the project root for full license text.
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
 #include "D3d/Renderer.h"
 #include "D3d/SceneNode.h"
 
 #include "Initialization.h"
 #include "MessageProcessor.h"
+#include "WindowContext.h"
 
-#include "D3d/RenderInit.h"
-
-HWND gWindowHandle = NULL;
+namespace
+{
 const TCHAR szWndClassName[] = TEXT("LEVER 3-D");
 
-const unsigned int initWindowHeight = 720;
-const unsigned int initWindowWidth = 1280;
-
-std::vector<Vec<unsigned int>> gFacesDebug;
-std::vector<Vec<float>> gVertsDebug;
-std::vector<Vec<float>> gNormsDebug;
-
-HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow)
+HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow, WindowContext& winCtx)
 {
+	ViewerContext& viewer = *winCtx.viewer;
+
 	WNDCLASSEX wcx;
 
 	wcx.cbSize = sizeof(WNDCLASSEX);
@@ -51,40 +46,71 @@ HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow)
 		{
 			DWORD errCode = GetLastError();
 
-			gMsgQueueToMex.addMessage("error","Unable to register window class!",errCode);
+			viewer.msgQueueToMex.addMessage("error","Unable to register window class!",errCode);
 
 			return E_FAIL;
 		}
 	}
 
-	// Create window
-	RECT rc = { 0, 0, initWindowWidth, initWindowHeight};
+	// Create window. The context rides along as the creation parameter so that
+	// wndProc can stash it in GWLP_USERDATA on WM_NCCREATE.
+	RECT rc = { 0, 0, (LONG)winCtx.windowWidth, (LONG)winCtx.windowHeight };
 	AdjustWindowRect( &rc, WS_OVERLAPPEDWINDOW, FALSE );
-	gWindowHandle = CreateWindow(szWndClassName, "LEVer 3D viewer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left,
-		rc.bottom - rc.top,NULL,NULL,hInstance,NULL);
+	winCtx.hwnd = CreateWindow(szWndClassName, "LEVer 3D viewer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left,
+		rc.bottom - rc.top,NULL,NULL,hInstance,&winCtx);
 
-	if( !gWindowHandle )
+	if( !winCtx.hwnd )
 	{
 		DWORD errCode = GetLastError();
-		
-		gMsgQueueToMex.addMessage("error","Unable to register window class!",errCode);
+
+		viewer.msgQueueToMex.addMessage("error","Unable to create window!",errCode);
 
 		return E_FAIL;
 	}
-	//SetCapture( gWindowHandle );
 
-	ShowWindow( gWindowHandle, nCmdShow );
-	UpdateWindow(gWindowHandle);
+	ShowWindow( winCtx.hwnd, nCmdShow );
+	UpdateWindow( winCtx.hwnd );
 
 	return S_OK;
 }
+} // namespace
 
-HRESULT windowInit(HINSTANCE hInstance,int nCmdShow,std::string rootDir)
+HRESULT windowInit(HINSTANCE hInstance, int nCmdShow, WindowContext& winCtx)
 {
-	HRESULT hr = registerWindowClass(hInstance,nCmdShow);
+	if ( winCtx.viewer == nullptr )
+		return E_POINTER;
+
+	HRESULT hr = registerWindowClass(hInstance, nCmdShow, winCtx);
 	if ( FAILED(hr) )
 		return hr;
 
-	Vec<int> viewportSize(initWindowWidth,initWindowHeight,1);
-	return createRenderResources(rootDir, viewportSize, gWindowHandle);
+	// Let D3dLib request a window resize without knowing about HWNDs.
+	// winCtx outlives the window (see WindowContext), and windowShutdown clears this.
+	winCtx.viewer->onSetWindowSize = [&winCtx](int w, int h) { ClientResize(winCtx.hwnd, w, h); };
+
+	Vec<int> viewportSize(winCtx.windowWidth, winCtx.windowHeight, 1);
+	return winCtx.viewer->initRenderResources(winCtx.rootDir, viewportSize, winCtx.hwnd);
+}
+
+void windowShutdown(WindowContext& winCtx)
+{
+	if ( winCtx.viewer != nullptr )
+	{
+		// The callback captures winCtx and its window; neither is valid past this point
+		winCtx.viewer->onSetWindowSize = nullptr;
+
+		// Release the swap chain before the window it presents to goes away
+		winCtx.viewer->shutdownRenderResources();
+	}
+
+	if ( winCtx.hwnd != NULL )
+	{
+		// Detach the context first: the WM_DESTROY/WM_NCDESTROY sent below must not use it
+		SetWindowLongPtr(winCtx.hwnd, GWLP_USERDATA, 0);
+		DestroyWindow(winCtx.hwnd);
+		winCtx.hwnd = NULL;
+	}
+
+	if ( winCtx.hInstance != NULL )
+		UnregisterClass(szWndClassName, winCtx.hInstance);
 }

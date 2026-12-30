@@ -1,9 +1,8 @@
-#include "Global/Globals.h"
-#include "ModuleInfo.h"
+#include "Global/ViewerContext.h"
+#include "WindowContext.h"
 #include "MessageProcessor.h"
 #include "Messages/LoadMessages.h"
 #include "Messages/ViewMessages.h"
-#include "Global/ErrorMsg.h"
 
 #include <random>
 #include <windows.h>
@@ -39,12 +38,14 @@ std::string getExecutablePath()
 
 int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
-	ModuleInfo::setModuleHandle(hInstance);
-	ModuleInfo::initModuleInfo();
+	// All viewer and window state lives right here on the stack: no globals.
+	ViewerContext viewer;
+	viewer.updateShaders = true;
 
-	std::string* pRootDir = new std::string(getExecutablePath());
-
-	gUpdateShaders = true;
+	WindowContext winCtx;
+	winCtx.viewer = &viewer;
+	winCtx.hInstance = hInstance;
+	winCtx.rootDir = getExecutablePath();
 
 	// Queue up a random volume to render
 	const bool columnMajor = false;
@@ -55,12 +56,12 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 	unsigned char* pixelVals = createRandomVolume(numChan, dims);
 
 	// Setup demo noise volume
-	gMsgQueueToDirectX.pushMessage(new MessageInitVolume(1, numChan, dims, physSize, columnMajor));
-	gMsgQueueToDirectX.pushMessage(new MessageLoadTexture(GraphicObjectTypes::OriginalVolume, pixelVals));
-	gMsgQueueToDirectX.pushMessage(new MessageUpdateRender());
+	viewer.msgQueueToDirectX.pushMessage(new MessageInitVolume(1, numChan, dims, physSize, columnMajor));
+	viewer.msgQueueToDirectX.pushMessage(new MessageLoadTexture(GraphicObjectTypes::OriginalVolume, pixelVals));
+	viewer.msgQueueToDirectX.pushMessage(new MessageUpdateRender());
 
 	SetProcessDPIAware();
-	messageLoop(pRootDir);
+	messageLoop(&winCtx);
 
 	// This is sort of a leak, but we can't delete the image data until application close.
 	delete[] pixelVals;

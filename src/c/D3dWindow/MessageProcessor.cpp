@@ -9,9 +9,13 @@
 
 #include "MessageProcessor.h"
 #include "Initialization.h"
-#include "Global/Globals.h"
+#include "WindowContext.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/Renderer.h"
+#include "D3d/SceneNode.h"
 #include "Global/ErrorMsg.h"
-#include "ModuleInfo.h"
 #include "Global/WidgetData.h"
 #include "Messages/LoadData.h"
 #include "Messages/LoadMessages.h"
@@ -20,7 +24,7 @@
 #include <chrono>
 #include <thread>
 
-float numAngles = 720.0f;
+const float numAngles = 720.0f;
 
 const DirectX::XMMATRIX ROT_X = DirectX::XMMatrixRotationY(-1.0f/(numAngles)*DirectX::XM_2PI);
 
@@ -37,27 +41,47 @@ void ClientResize(HWND hWnd, int nWidth, int nHeight)
 
 LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 {
+	// The WindowContext is handed to CreateWindow and parked in the window's user data
+	if(message==WM_NCCREATE)
+	{
+		const CREATESTRUCT* createInfo = reinterpret_cast<CREATESTRUCT*>(lParam);
+		SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(createInfo->lpCreateParams));
+	}
+
 	if(message==WM_DESTROY)
 		PostQuitMessage(0);
+
+	// Messages can arrive before WM_NCCREATE (e.g. WM_GETMINMAXINFO), after the
+	// context has been detached, or while the renderer does not exist yet/anymore.
+	// None of those have any viewer state to act on.
+	WindowContext* winCtx = reinterpret_cast<WindowContext*>(GetWindowLongPtr(hWnd, GWLP_USERDATA));
+	if(winCtx == nullptr || winCtx->viewer == nullptr)
+		return DefWindowProc(hWnd, message, wParam, lParam);
+
+	ViewerContext& viewer = *winCtx->viewer;
+	Renderer* renderer = viewer.renderer.get();
+	Camera* camera = viewer.cameraDefaultMesh.get();
+	if(renderer == nullptr || camera == nullptr)
+		return DefWindowProc(hWnd, message, wParam, lParam);
+
+	// Per-window interaction state
+	bool& leftButtonDown = winCtx->leftButtonDown;
+	bool& shiftDown = winCtx->shiftDown;
+	bool& ctrlDown = winCtx->ctrlDown;
+	bool& altDown = winCtx->altDown;
+	int& previousMouseX = winCtx->previousMouseX;
+	int& previousMouseY = winCtx->previousMouseY;
+	DirectX::XMMATRIX& previousWorldRotation = winCtx->previousWorldRotation;
+	float& previousPeel = winCtx->previousPeel;
+	bool& minimized = winCtx->minimized;
+	bool& hullsOn = winCtx->hullsOn;
+	bool& widgetOn = winCtx->widgetOn;
 
 	// Current mouse position
 	int iMouseX = (short)LOWORD(lParam);
 	int iMouseY = (short)HIWORD(lParam);
-	HMENU hmenu = GetMenu(hWnd);
 
 	Vec<int> viewSize;
-
-	static bool leftButtonDown = false;
-	static bool shiftDown = false;
-	static bool ctrlDown = false;
-	static bool altDown = false;
-	static int previousMouseX = 0;
-	static int previousMouseY = 0;
-	static DirectX::XMMATRIX previousWorldRotation;
-	static float previousPeel;
-	static bool minimized = false;
-	static bool hullsOn = true;
-	static bool widgetOn = true;
 
 	float alpha = (altDown) ? (0.1f) : (1.0f);
 
@@ -78,57 +102,54 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 	case WM_SIZE:
 		if(wParam == SIZE_MINIMIZED)
 		{
-			gRenderer->setRendering(false);
+			renderer->setRendering(false);
 			minimized = true;
 			break;
 		}
 		else if(wParam == SIZE_MAXIMIZED || (wParam == SIZE_RESTORED && minimized))
 		{
-			gRenderer->setRendering(true);
+			renderer->setRendering(true);
 			minimized = false;
 		}
 
 		viewSize = Vec<int>(LOWORD(lParam), HIWORD(lParam), 1);
-		if(gRenderer != NULL)
-		{
-			gRenderer->resizeViewPort(viewSize);
-			gRenderer->forceUpdate();
-		}
+		renderer->resizeViewPort(viewSize);
+		renderer->forceUpdate();
 		break;
 	case WM_MOUSEWHEEL:
 		wheelTicks = ((float)GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
 		if(shiftDown && ctrlDown)
 		{
-			float nearZ = gCameraDefaultMesh->getNearZ();
+			float nearZ = camera->getNearZ();
 			nearZ += 0.05f * alpha * wheelTicks;
 
-			gCameraDefaultMesh->setNearZ(nearZ);
+			camera->setNearZ(nearZ);
 		}
 		else if (ctrlDown)
 		{
-			float frontClipPos = gRenderer->FrontClipPos();
+			float frontClipPos = renderer->FrontClipPos();
 			frontClipPos += 0.01f * alpha * wheelTicks;
 
-			gRenderer->FrontClipPos(frontClipPos);
+			renderer->FrontClipPos(frontClipPos);
 		}
 		else if (shiftDown)
 		{
-			float backClipPos = gRenderer->BackClipPos();
+			float backClipPos = renderer->BackClipPos();
 			backClipPos += 0.01f * alpha * wheelTicks;
 
-			gRenderer->BackClipPos(backClipPos);
+			renderer->BackClipPos(backClipPos);
 		}
 		else
 		{
-			gCameraDefaultMesh->move(Vec<float>(0.0f, 0.0f, 0.3f*alpha*wheelTicks));
+			camera->move(Vec<float>(0.0f, 0.0f, 0.3f*alpha*wheelTicks));
 		}
-		gRenderer->forceUpdate();
+		renderer->forceUpdate();
 		break;
 	case WM_MOUSEMOVE:
 		if(leftButtonDown)
 		{
 			DirectX::XMMATRIX rotX,rotY;
-			const Vec<int>& viewSize = gRenderer->viewPortSize(TargetChains::Screen);
+			const Vec<int>& viewSize = renderer->viewPortSize(TargetChains::Screen);
 			if(shiftDown)
 				rotX = DirectX::XMMatrixIdentity();
 			else
@@ -139,189 +160,189 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 			else
 				rotY = DirectX::XMMatrixRotationX((-(float)(iMouseY - previousMouseY) / viewSize.y)*DirectX::XM_2PI*alpha);
 
-			gRenderer->setWorldRotation(previousWorldRotation*rotX*rotY);
-			gRenderer->forceUpdate();
+			renderer->setWorldRotation(previousWorldRotation*rotX*rotY);
+			renderer->forceUpdate();
 		}
 		break;
 	case WM_LBUTTONDOWN:
 		leftButtonDown = true;
 		previousMouseX = iMouseX;
 		previousMouseY = iMouseY;
-		previousWorldRotation = gRenderer->getRootWorldRotation();
-		previousPeel = gRenderer->getClipChunkPercent();
+		previousWorldRotation = renderer->getRootWorldRotation();
+		previousPeel = renderer->getClipChunkPercent();
 		if(previousPeel>0.2f)
-			gRenderer->setClipChunkPercent(0.1f);
+			renderer->setClipChunkPercent(0.1f);
 		break;
 	case WM_RBUTTONDOWN:
-		gCameraDefaultMesh->getRay(iMouseX,iMouseY,pnt,direction);
-		index = gRenderer->getPolygon(pnt,direction);
+		camera->getRay(iMouseX,iMouseY,pnt,direction);
+		index = renderer->getPolygon(pnt,direction);
 		if(ctrlDown)
 		{
-			gMsgQueueToMex.addMessage("cellSelected",index);
+			viewer.msgQueueToMex.addMessage("cellSelected",index);
 		}
 		else
 		{
-			gMsgQueueToMex.addMessage("rightClick",index);
+			viewer.msgQueueToMex.addMessage("rightClick",index);
 		}
 		ctrlDown = false;
-		gRenderer->forceUpdate();
+		renderer->forceUpdate();
 		break;
 	case WM_LBUTTONUP:
 		leftButtonDown = false;
-		gRenderer->setClipChunkPercent(previousPeel);
-		gRenderer->forceUpdate();
+		renderer->setClipChunkPercent(previousPeel);
+		renderer->forceUpdate();
 		break;
 	case WM_KEYDOWN:
 		if(VK_LEFT==wParam)
 		{
-			gCameraDefaultMesh->move(Vec<float>(-0.05f, 0.0f, 0.0f));
-			gRenderer->forceUpdate();
+			camera->move(Vec<float>(-0.05f, 0.0f, 0.0f));
+			renderer->forceUpdate();
 		}
 		else if(VK_RIGHT==wParam)
 		{
-			gCameraDefaultMesh->move(Vec<float>(0.05f, 0.0f, 0.0f));
-			gRenderer->forceUpdate();
+			camera->move(Vec<float>(0.05f, 0.0f, 0.0f));
+			renderer->forceUpdate();
 		}
 		else if(VK_UP==wParam)
 		{
-			gCameraDefaultMesh->move(Vec<float>(0.0f, -0.05f, 0.0f));
-			gRenderer->forceUpdate();
+			camera->move(Vec<float>(0.0f, -0.05f, 0.0f));
+			renderer->forceUpdate();
 		}
 		else if(VK_DOWN==wParam)
 		{
-			gCameraDefaultMesh->move(Vec<float>(0.0f, 0.05f, 0.0f));
-			gRenderer->forceUpdate();
+			camera->move(Vec<float>(0.0f, 0.05f, 0.0f));
+			renderer->forceUpdate();
 		}
 		else if(VK_PRIOR==wParam) //Page Up key
 		{
-			gRenderer->decrementFrame();
-			gRenderer->forceUpdate();
+			renderer->decrementFrame();
+			renderer->forceUpdate();
 		}
 		else if(VK_NEXT==wParam) //Page Down key
 		{
-			gRenderer->incrementFrame();
-			gRenderer->forceUpdate();
+			renderer->incrementFrame();
+			renderer->forceUpdate();
 		}
 		else if(VK_HOME==wParam)
 		{
-			gRenderer->setCurrentFrame(0);
-			gRenderer->forceUpdate();
+			renderer->setCurrentFrame(0);
+			renderer->forceUpdate();
 		}
 		else if(VK_END==wParam)
 		{
-			gRenderer->setCurrentFrame(gRenderer->getNumberOfFrames() - 1);
-			gRenderer->forceUpdate();
+			renderer->setCurrentFrame(renderer->getNumberOfFrames() - 1);
+			renderer->forceUpdate();
 		}
 		else if(VK_SPACE==wParam)
 		{
-			gPlay = !gPlay;
-			gMsgQueueToMex.addMessage("play",gPlay);
+			viewer.play = !viewer.play;
+			viewer.msgQueueToMex.addMessage("play",viewer.play);
 		}
 		else if(VK_SHIFT==wParam)
 		{
 			shiftDown = true;
-			gMsgQueueToMex.addMessage("keyDown","shift");
+			viewer.msgQueueToMex.addMessage("keyDown","shift");
 		}
 		else if(VK_CONTROL==wParam)
 		{
 			ctrlDown = true;
-			gMsgQueueToMex.addMessage("keyDown","ctrl");
+			viewer.msgQueueToMex.addMessage("keyDown","ctrl");
 		}
 		else if(VK_MENU == wParam)
 		{
 			altDown = true;
-			gMsgQueueToMex.addMessage("keyDown","alt");
+			viewer.msgQueueToMex.addMessage("keyDown","alt");
 		}
 		else if('B' == wParam)
 		{
 			if(ctrlDown)
-				gRenderer->togglescaleText();
+				renderer->togglescaleText();
 			else
-				gRenderer->togglescaleBar();
+				renderer->togglescaleBar();
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 		else if('C' == wParam)
 		{
-			gRenderer->FrontClipPos(-Renderer::cornerVolumeDist);
-			gRenderer->BackClipPos(Renderer::cornerVolumeDist);
-			gCameraDefaultMesh->resetCamera();
-			gRenderer->forceUpdate();
+			renderer->FrontClipPos(-Renderer::cornerVolumeDist);
+			renderer->BackClipPos(Renderer::cornerVolumeDist);
+			camera->resetCamera();
+			renderer->forceUpdate();
 		}
 		else if('F' == wParam)
 		{
 			if(ctrlDown && !altDown)
-				gRenderer->togglefps();
+				renderer->togglefps();
 			else if(ctrlDown && altDown)
-				gRenderer->togglestats();
+				renderer->togglestats();
 			else
-				gRenderer->toggleFrameNum();
+				renderer->toggleFrameNum();
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 		else if('H' == wParam)
 		{
 			hullsOn = !hullsOn;
-			gMsgQueueToMex.addMessage("togglePolygons",double(hullsOn));
+			viewer.msgQueueToMex.addMessage("togglePolygons",double(hullsOn));
 
-			for ( auto& it : gRenderer->allSceneObjects(GraphicObjectTypes::Polygons) )
+			for ( auto& it : renderer->allSceneObjects(GraphicObjectTypes::Polygons) )
 			{
 				it.second->setRenderable(hullsOn);
 			}
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 		else if('L' == wParam)
 		{
-			gRenderer->toggleLabels();
-			gMsgQueueToMex.addMessage("toggleLabels",0.0);
-			gRenderer->forceUpdate();
+			renderer->toggleLabels();
+			viewer.msgQueueToMex.addMessage("toggleLabels",0.0);
+			renderer->forceUpdate();
 		}
 		else if('P' == wParam)
 		{
 			if(ctrlDown)
 			{
-				gRenderer->captureWindow(NULL);
-				gRenderer->forceUpdate();
+				renderer->captureWindow(NULL);
+				renderer->forceUpdate();
 			}
 		}
 		else if('R' == wParam)
 		{
-			gRenderer->resetRootWorldTransform();
-			gRenderer->forceUpdate();
+			renderer->resetRootWorldTransform();
+			renderer->forceUpdate();
 		}
 		else if('S' == wParam)
 		{
-			gRotate = !gRotate;
-			gMsgQueueToMex.addMessage("rotate",gRotate);
+			viewer.rotate = !viewer.rotate;
+			viewer.msgQueueToMex.addMessage("rotate",viewer.rotate);
 		}
 		else if('W' == wParam)
 		{
 			widgetOn = !widgetOn;
-			setObjectTypeVisibility(GraphicObjectTypes::Widget, widgetOn);
+			setObjectTypeVisibility(viewer, GraphicObjectTypes::Widget, widgetOn);
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 		else if('X' == wParam)
 		{
-			gMsgQueueToMex.addMessage("centerSelectedPolygon",1.0);
-			gRenderer->forceUpdate();
+			viewer.msgQueueToMex.addMessage("centerSelectedPolygon",1.0);
+			renderer->forceUpdate();
 		}
 		else if('1' == wParam || VK_NUMPAD1 == wParam)
 		{
 			if(shiftDown && ctrlDown && !altDown)
 			{
 				// make window size appropriate for a 1080p movie
-				ClientResize(gWindowHandle, 1920, 1080);
+				ClientResize(hWnd, 1920, 1080);
 			}
 			else if(ctrlDown && altDown && !shiftDown)
 			{
 				// make window size appropriate for a 4k movie (UHD = 3840 x 2160)
-				ClientResize(gWindowHandle, 3840, 2160);
+				ClientResize(hWnd, 3840, 2160);
 			}
 			else
 			{
-				gMsgQueueToMex.addMessage("keyDown","number",1.0);
+				viewer.msgQueueToMex.addMessage("keyDown","number",1.0);
 			}
 		}
 		else if('2' == wParam || VK_NUMPAD2 == wParam)
@@ -329,16 +350,16 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 			if(shiftDown && ctrlDown && !altDown)
 			{
 				// make window size appropriate for a two panel 1080p movie
-				ClientResize(gWindowHandle, 1920/2, 1080);
+				ClientResize(hWnd, 1920/2, 1080);
 			}
 			else if(ctrlDown && altDown && !shiftDown)
 			{
 				// make window size appropriate for a two panel 4k movie (UHD = 3840 x 2160)
-				ClientResize(gWindowHandle, 3840/2, 2160);
+				ClientResize(hWnd, 3840/2, 2160);
 			}
 			else
 			{
-				gMsgQueueToMex.addMessage("keyDown","number",2.0);
+				viewer.msgQueueToMex.addMessage("keyDown","number",2.0);
 			}
 		}
 		else if('3' == wParam || VK_NUMPAD3 == wParam)
@@ -346,16 +367,16 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 			if(shiftDown && ctrlDown && !altDown)
 			{
 				// make window size appropriate for a three panel 1080p movie
-				ClientResize(gWindowHandle, 1920/3, 1080);
+				ClientResize(hWnd, 1920/3, 1080);
 			}
 			else if(ctrlDown && altDown && !shiftDown)
 			{
 				// make window size appropriate for a three panel 4k movie (UHD = 3840 x 2160)
-				ClientResize(gWindowHandle, 3840/3, 2160);
+				ClientResize(hWnd, 3840/3, 2160);
 			}
 			else
 			{
-				gMsgQueueToMex.addMessage("keyDown","number",3.0);
+				viewer.msgQueueToMex.addMessage("keyDown","number",3.0);
 			}
 		}
 		else if('4' == wParam || VK_NUMPAD4 == wParam)
@@ -363,72 +384,72 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 			if(shiftDown && ctrlDown && !altDown)
 			{
 				// make window size appropriate for a four panel 1080p movie
-				ClientResize(gWindowHandle, 1920/2, 1080/2);
+				ClientResize(hWnd, 1920/2, 1080/2);
 			}
 			else if(ctrlDown && altDown && !shiftDown)
 			{
 				// make window size appropriate for a four panel 4k movie (UHD = 3840 x 2160)
-				ClientResize(gWindowHandle, 3840/2, 2160/2);
+				ClientResize(hWnd, 3840/2, 2160/2);
 			}
 			else
 			{
-				gMsgQueueToMex.addMessage("keyDown","number",4.0);
+				viewer.msgQueueToMex.addMessage("keyDown","number",4.0);
 			}
 		}
 		else if('5' == wParam || VK_NUMPAD5 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",5.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",5.0);
 		}
 		else if('6' == wParam || VK_NUMPAD6 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",6.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",6.0);
 		}
 		else if('7' == wParam || VK_NUMPAD7 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",7.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",7.0);
 		}
 		else if('8' == wParam || VK_NUMPAD8 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",8.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",8.0);
 		}
 		else if('9' == wParam || VK_NUMPAD9 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",9.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",9.0);
 		}
 		else if('0' == wParam || VK_NUMPAD0 == wParam)
 		{
-			gMsgQueueToMex.addMessage("keyDown","number",0.0);
+			viewer.msgQueueToMex.addMessage("keyDown","number",0.0);
 		}
 		break;
 	case WM_SYSKEYDOWN:
 		if(VK_MENU==wParam)
 		{
 			altDown = true;
-			gMsgQueueToMex.addMessage("keyDown", "alt");
+			viewer.msgQueueToMex.addMessage("keyDown", "alt");
 		}
 		break;
 	case WM_KEYUP:
 		if(VK_SHIFT==wParam)
 		{
 			shiftDown = false;
-			gMsgQueueToMex.addMessage("keyUp","shift");
+			viewer.msgQueueToMex.addMessage("keyUp","shift");
 		}
 		else if(VK_CONTROL==wParam)
 		{
 			ctrlDown = false;
-			gMsgQueueToMex.addMessage("keyUp","ctrl");
+			viewer.msgQueueToMex.addMessage("keyUp","ctrl");
 		}
 		else if(VK_MENU==wParam)
 		{
 			altDown = false;
-			gMsgQueueToMex.addMessage("keyUp","alt");
+			viewer.msgQueueToMex.addMessage("keyUp","alt");
 		}
 		break;
 	case WM_SYSKEYUP:
 		if(VK_MENU==wParam)
 		{
 			altDown = false;
-			gMsgQueueToMex.addMessage("keyUp", "alt");
+			viewer.msgQueueToMex.addMessage("keyUp", "alt");
 		}
 		break;
 
@@ -437,120 +458,136 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 	return DefWindowProc(hWnd,message,wParam,lParam);
 }
 
-void updateTime()
+namespace
+{
+void updateTime(WindowContext& winCtx)
 {
 	using Clock = std::chrono::steady_clock;
-	static auto lastTimeUpdate = Clock::now();
-	static auto lastRotateUpdate = Clock::now();
-	static auto lastShaderUpdate = Clock::now();
+
+	ViewerContext& viewer = *winCtx.viewer;
+	Renderer* renderer = viewer.renderer.get();
 
 	auto now = Clock::now();
 
-	if ( gPlay )
+	if ( !winCtx.timersInitialized )
 	{
-		float timeFromLast = std::chrono::duration<float>(now - lastTimeUpdate).count();
-		if ( timeFromLast > 1.0f/gFramesPerSec )
+		winCtx.lastTimeUpdate = now;
+		winCtx.lastRotateUpdate = now;
+		winCtx.lastShaderUpdate = now;
+		winCtx.timersInitialized = true;
+	}
+
+	if ( viewer.play )
+	{
+		float timeFromLast = std::chrono::duration<float>(now - winCtx.lastTimeUpdate).count();
+		if ( timeFromLast > 1.0f/viewer.framesPerSec )
 		{
-			lastTimeUpdate = now;
+			winCtx.lastTimeUpdate = now;
 
-			gRenderer->incrementFrame();
+			renderer->incrementFrame();
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 	}
 
-	if ( gRotate )
+	if ( viewer.rotate )
 	{
-		float timeFromLast = std::chrono::duration<float>(now - lastRotateUpdate).count();
+		float timeFromLast = std::chrono::duration<float>(now - winCtx.lastRotateUpdate).count();
 		if ( timeFromLast > 2.5f/numAngles )
 		{
-			lastRotateUpdate = now;
+			winCtx.lastRotateUpdate = now;
 
-			DirectX::XMMATRIX previousWorldRotation = gRenderer->getRootWorldRotation();
-			gRenderer->setWorldRotation(previousWorldRotation*ROT_X);
+			DirectX::XMMATRIX previousWorldRotation = renderer->getRootWorldRotation();
+			renderer->setWorldRotation(previousWorldRotation*ROT_X);
 
-			gRenderer->forceUpdate();
+			renderer->forceUpdate();
 		}
 	}
 
-	if ( gUpdateShaders )
+	if ( viewer.updateShaders )
 	{
-		float shaderUpdateElapsed = std::chrono::duration<float>(now - lastShaderUpdate).count();
+		float shaderUpdateElapsed = std::chrono::duration<float>(now - winCtx.lastShaderUpdate).count();
 		if ( shaderUpdateElapsed > 1.0f )
 		{
-			lastShaderUpdate = now;
+			winCtx.lastShaderUpdate = now;
 
-			bool update = gRenderer->updateRegisteredShaders();
+			bool update = renderer->updateRegisteredShaders();
 			if ( update )
-				gRenderer->forceUpdate();
+				renderer->forceUpdate();
 		}
 	}
 }
 
-void updateCapture()
+void updateCapture(WindowContext& winCtx)
 {
-	static int curAngle = 0;
+	ViewerContext& viewer = *winCtx.viewer;
 
-	if ( !gCapture )
+	if ( !viewer.capture )
 		return;
 
-	gRenderer->captureWindow(NULL);
+	viewer.renderer->captureWindow(NULL);
 
-	if ( !gRotate )
+	if ( !viewer.rotate )
 		return;
 
-	++curAngle;
-	if ( curAngle == numAngles )
+	++winCtx.curAngle;
+	if ( winCtx.curAngle == numAngles )
 	{
-		gCapture = false;
-		gRotate = false;
-		curAngle = 0;
+		viewer.capture = false;
+		viewer.rotate = false;
+		winCtx.curAngle = 0;
 	}
 }
+} // namespace
 
-void startThreadQueue()
-{
-	gMsgQueueToDirectX.open();
-}
-
-void stopThreadQueue()
-{
-	gMsgQueueToDirectX.close();
-}
-
+// lpParam is a WindowContext* (non-owning). The caller keeps it, and the
+// ViewerContext it points at, alive until this function returns.
 DWORD WINAPI messageLoop(LPVOID lpParam)
 {
-	std::string* rootDir = (std::string*)lpParam;
+	WindowContext* winCtxPtr = static_cast<WindowContext*>(lpParam);
+	if ( winCtxPtr == nullptr || winCtxPtr->viewer == nullptr )
+		return (DWORD)-1;
+
+	WindowContext& winCtx = *winCtxPtr;
+	ViewerContext& viewer = *winCtx.viewer;
+
 	HRESULT hr = E_FAIL;
 	try
 	{
-		hr = windowInit(ModuleInfo::getInstance(),true,*rootDir);
-		attachWidget(arrowFaces, numArrowFaces/3, arrowVerts, numArrowVerts/3, arrowNorms, numArrowNorms/3,
-					sphereFaces, numSphereFaces/3, sphereVerts, numSphereVerts/3, sphereNorms, numSphereNorms/3);
+		hr = windowInit(winCtx.hInstance,true,winCtx);
+		if ( hr == S_OK )
+		{
+			attachWidget(viewer, arrowFaces, numArrowFaces/3, arrowVerts, numArrowVerts/3, arrowNorms, numArrowNorms/3,
+						sphereFaces, numSphereFaces/3, sphereVerts, numSphereVerts/3, sphereNorms, numSphereNorms/3);
+		}
 	}
 	catch(const std::exception& e)
 	{
-		sendErrMessage(e.what());
+		hr = E_FAIL;
+		sendErrMessage(viewer, e.what());
 	}
 	catch(const std::string& e)
 	{
-		sendErrMessage(e);
+		hr = E_FAIL;
+		sendErrMessage(viewer, e);
 	}
 	catch(...)
 	{
-		sendErrMessage("Caught an unknown error!");
+		hr = E_FAIL;
+		sendErrMessage(viewer, "Caught an unknown error!");
 	}
-
-	delete rootDir;
 
 	MSG msg ={0};
 
 	if(hr==S_OK)
 	{
-		startThreadQueue();
-		gRendererInit = true;
+		Renderer* renderer = viewer.renderer.get();
+		const HANDLE termEvent = winCtx.termEvent;
 
-		DWORD termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
+		viewer.msgQueueToDirectX.open();
+		viewer.rendererInit = true;
+
+		DWORD termWait = (termEvent != NULL) ? WaitForSingleObject(termEvent, 0) : WAIT_TIMEOUT;
 
 		try
 		{
@@ -572,37 +609,37 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 					break;
 
 				// Check messages from the MEX thread
-				hr = checkMessage();
+				hr = checkMessage(viewer);
 				if ( FAILED(hr) || hr == S_FALSE )
 					break;
 
 				// Update any time-related parts of renderer
-				updateTime();
-				updateCapture();
+				updateTime(winCtx);
+				updateCapture(winCtx);
 
 				// This function checks if renderer needs update then calls renderall()
-				gRenderer->renderUpdate();
+				renderer->renderUpdate();
 
-				termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
+				termWait = (termEvent != NULL) ? WaitForSingleObject(termEvent, 0) : WAIT_TIMEOUT;
 				if (termWait == WAIT_OBJECT_0)
 					break;
 
 				// Avoid spinning a CPU core at 100% when idle
-				if (!gPlay && !gRotate && !gCapture && !gRenderer->needsUpdate() && gMsgQueueToDirectX.getNumMessages() == 0)
+				if (!viewer.play && !viewer.rotate && !viewer.capture && !renderer->needsUpdate() && viewer.msgQueueToDirectX.getNumMessages() == 0)
 				{
 					HANDLE waitHandles[2];
 					DWORD handleCount = 0;
-					if (gTermEvent != NULL)
-						waitHandles[handleCount++] = gTermEvent;
-					HANDLE wakeEvent = gMsgQueueToDirectX.getWakeEvent();
+					if (termEvent != NULL)
+						waitHandles[handleCount++] = termEvent;
+					HANDLE wakeEvent = viewer.msgQueueToDirectX.getWakeEvent();
 					if (wakeEvent != NULL)
 						waitHandles[handleCount++] = wakeEvent;
 
-					DWORD timeoutMs = gUpdateShaders ? 250 : INFINITE;
+					DWORD timeoutMs = viewer.updateShaders ? 250 : INFINITE;
 					MsgWaitForMultipleObjects(handleCount, waitHandles, FALSE, timeoutMs, QS_ALLINPUT);
-					termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
+					termWait = (termEvent != NULL) ? WaitForSingleObject(termEvent, 0) : WAIT_TIMEOUT;
 				}
-				else if ((gPlay || gRotate) && !gCapture && !gRenderer->needsUpdate() && gMsgQueueToDirectX.getNumMessages() == 0)
+				else if ((viewer.play || viewer.rotate) && !viewer.capture && !renderer->needsUpdate() && viewer.msgQueueToDirectX.getNumMessages() == 0)
 				{
 					Sleep(1);
 				}
@@ -610,75 +647,64 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 		}
 		catch(const std::exception& e)
 		{
-			sendErrMessage(e.what());
+			sendErrMessage(viewer, e.what());
 		}
 		catch(const std::string& e)
 		{
-			sendErrMessage(e);
+			sendErrMessage(viewer, e);
 		}
 		catch(...)
 		{
-			sendErrMessage("Caught an unknown error!");
+			sendErrMessage(viewer, "Caught an unknown error!");
 		}
 
-		gRenderer->setRendering(false);
-		stopThreadQueue();
+		renderer->setRendering(false);
+		viewer.msgQueueToDirectX.close();
 
 		std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 
 		// TODO: Just let this cleanup in the renderer destructor?
-		if ( gRenderer != NULL )
+		for ( int i = 0; i < GraphicObjectTypes::NumGO; ++i )
 		{
-			for ( int i = 0; i < GraphicObjectTypes::NumGO; ++i )
-			{
-				gRenderer->removeSceneObjects((GraphicObjectTypes)i);
-			}
+			renderer->removeSceneObjects((GraphicObjectTypes)i);
 		}
 	}
 	else
 	{
-		sendHrErrMessage(hr);
+		sendHrErrMessage(viewer, hr);
 	}
 
 	try
 	{
-		MessageLoadPolys::clearRootNodes();
-		SAFE_DELETE(gRenderer);
-		SAFE_DELETE(gCameraDefaultMesh);
-		SAFE_DELETE(gCameraWidget);
-		SAFE_DELETE(gCameraText);
+		// Releases the renderer, cameras and polygon roots (shutdownRenderResources),
+		// then destroys the window and unregisters its class
+		windowShutdown(winCtx);
 
-		DestroyWindow(gWindowHandle);
-		gWindowHandle = NULL;
-		UnregisterClass(szWndClassName,ModuleInfo::getInstance());
-
-		gRendererInit = false;
-
-		gMsgQueueToMex.addMessage("loadDone", 0);
-		gMsgQueueToMex.addMessage("close",1.0);
+		viewer.msgQueueToMex.addMessage("loadDone", 0);
+		viewer.msgQueueToMex.addMessage("close",1.0);
 	}
 	catch(const std::exception& e)
 	{
-		sendErrMessage(e.what());
+		sendErrMessage(viewer, e.what());
 	}
 	catch(const std::string& e)
 	{
-		sendErrMessage(e);
+		sendErrMessage(viewer, e);
 	}
 	catch(...)
 	{
-		sendErrMessage("Caught an unknown error!");
+		sendErrMessage(viewer, "Caught an unknown error!");
 	}
 
 	return ((int)msg.wParam);
 }
 
-HRESULT checkMessage()
+HRESULT checkMessage(ViewerContext& viewer)
 {
-	if ( gMsgQueueToDirectX.getNumMessages() == 0 )
+	if ( viewer.msgQueueToDirectX.getNumMessages() == 0 )
 		return S_OK;
 
-	bool success = gMsgQueueToDirectX.processNext();
+	bool success = viewer.msgQueueToDirectX.processNext(viewer);
 
 	return ((success) ? (S_OK) : (S_FALSE));
 }

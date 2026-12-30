@@ -6,7 +6,6 @@ set(D3dLib_SOURCES
     ${D3dLib_DIR}/D3d/MaterialParams.cpp
     ${D3dLib_DIR}/D3d/MeshPrimitive.cpp
     ${D3dLib_DIR}/D3d/Renderer.cpp
-    ${D3dLib_DIR}/D3d/RenderInit.cpp
     ${D3dLib_DIR}/D3d/RenderTarget.cpp
     ${D3dLib_DIR}/D3d/SceneNode.cpp
     ${D3dLib_DIR}/D3d/TextRenderer.cpp
@@ -16,6 +15,7 @@ set(D3dLib_SOURCES
     ${D3dLib_DIR}/D3d/VolumeInfo.cpp
 )
 set(Global_SOURCES
+    ${D3dLib_DIR}/Global/ViewerContext.cpp
     ${D3dLib_DIR}/Global/WidgetData.cpp
 )
 set(Messages_SOURCES
@@ -29,7 +29,6 @@ set(Messages_SOURCES
     ${D3dLib_DIR}/Messages/RenderMessages.cpp
     ${D3dLib_DIR}/Messages/ReturnQueue.cpp
     ${D3dLib_DIR}/Messages/ViewMessages.cpp
-    ${D3dLib_DIR}/Messages/ViewerGlobals.cpp
 )
 
 find_package(Eigen3 3.4 CONFIG QUIET)

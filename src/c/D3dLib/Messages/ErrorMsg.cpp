@@ -1,39 +1,24 @@
 #include "Global/ErrorMsg.h"
-#include "Global/Globals.h"
-#include "Messages/MessageQueue.h"
+#include "Global/ViewerContext.h"
 
-#include <comdef.h>
-
-void errMessage(std::string message, const char *file, int line)
+void errMessage(ViewerContext& ctx, const std::string& message, const char* file, int line)
 {
-	char ln[5];
-	sprintf(ln, "%d", line);
-	std::string msg = message;
-	msg += " In file:";
-	msg += file;
-	msg += " line ";
-	msg += ln;
-
-	gMsgQueueToMex.addErrorMessage(msg);
+	ctx.addErrorMessage(message, file, line);
 }
 
-void hrErrMessage(HRESULT hr, const char *file, int line)
+void errMessage(ViewerContext* ctx, const std::string& message, const char* file, int line)
 {
-	_com_error err(hr);
-	LPCTSTR errMsg = err.ErrorMessage();
+	if ( ctx != nullptr )
+		ctx->addErrorMessage(message, file, line);
+}
 
-	char buff[128];
-	sprintf(buff, "%d", hr);
+void hrErrMessage(ViewerContext& ctx, HRESULT hr, const char* file, int line)
+{
+	ctx.addHrErrorMessage(hr, file, line);
+}
 
-	std::string msg = errMsg;
-	msg += " With val: ";
-	msg += buff;
-	msg += " In file:";
-	msg += file;
-
-	sprintf(buff, "%d", line);
-	msg += " line ";
-	msg += buff;
-
-	gMsgQueueToMex.addErrorMessage(msg);
+void hrErrMessage(ViewerContext* ctx, HRESULT hr, const char* file, int line)
+{
+	if ( ctx != nullptr )
+		ctx->addHrErrorMessage(hr, file, line);
 }

@@ -19,7 +19,8 @@
 #include "D3d/TextRenderer.h"
 
 #include "Global/Defines.h"
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "D3d/SceneNode.h"
 
 #include "Global/ErrorMsg.h"
 
@@ -35,26 +36,11 @@
 #include <string>
 #include <fstream>
 
-// Render-related globals
-Renderer* gRenderer = NULL;
-
-Camera* gCameraDefaultMesh = NULL;
-OrthoCamera* gCameraWidget = NULL;
-TextCamera* gCameraText = NULL;
-
-// TODO: Try to get rid of all these globals!
-bool gUpdateShaders = true;
-bool gPlay = false;
-bool gRotate = false;
-bool gCapture = false;
-
-float gFramesPerSec = 5;
-
-
 const std::string SHADER_DIR = "Shaders";
 const float Renderer::cornerVolumeDist = 1.75f;
 
-Renderer::Renderer()
+Renderer::Renderer(ViewerContext* ctx)
+	: context(ctx)
 {
 	renderDevice = NULL;
 	renderContext = NULL;
@@ -153,7 +139,7 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd)
 	if (FAILED(hr))
 		return hr;
 
-	rootScene = new RootSceneNode();
+	rootScene = new RootSceneNode(context);
 
 	resetRootWorldTransform();
 
@@ -730,8 +716,6 @@ void Renderer::renderUpdate()
 
 void Renderer::renderAll(TargetChains renderChain)
 {
-	static int counter = 0;
-
 	UINT64 frameTime = GetTimeMs64();
 	//rootScene->updateRenderableList();
 
@@ -838,6 +822,10 @@ void Renderer::clearDepthTarget(TargetChains chain, DepthTargetTypes dt, float c
 
 void Renderer::renderBackground(TargetChains chain)
 {
+	const Camera* meshCamera = getMeshCamera();
+	if ( !meshCamera )
+		return;
+
 	SceneNode* preRoot = rootScene->getRenderSectionNode(Renderer::Section::Pre, 0);
 	if ( !preRoot )
 		return;
@@ -846,11 +834,15 @@ void Renderer::renderBackground(TargetChains chain)
 
 	GraphicObjectNode* node = renderFilter.first();
 	for ( ; node != NULL; node = renderFilter.next() )
-		renderNode(gCameraDefaultMesh, node);
+		renderNode(meshCamera, node);
 }
 
 void Renderer::renderPolygons(TargetChains chain)
 {
+	const Camera* meshCamera = getMeshCamera();
+	if ( !meshCamera )
+		return;
+
 	SceneNode* mainRoot = rootScene->getRenderSectionNode(Renderer::Section::Main, currentFrame);
 	if ( !mainRoot )
 		return;
@@ -859,11 +851,15 @@ void Renderer::renderPolygons(TargetChains chain)
 
 	GraphicObjectNode* node = renderFilter.first();
 	for ( ; node != NULL; node = renderFilter.next() )
-		renderNode(gCameraDefaultMesh, node, FrontClipPos(), BackClipPos());
+		renderNode(meshCamera, node, FrontClipPos(), BackClipPos());
 }
 
 void Renderer::renderVolume(TargetChains chain)
 {
+	const Camera* meshCamera = getMeshCamera();
+	if ( !meshCamera )
+		return;
+
 	SceneNode* mainRoot = rootScene->getRenderSectionNode(Renderer::Section::Main, currentFrame);
 	if ( !mainRoot )
 		return;
@@ -872,12 +868,16 @@ void Renderer::renderVolume(TargetChains chain)
 	{
 		RenderFilter filt(mainRoot, (GraphicObjectTypes)i);
 		for (GraphicObjectNode* node = filt.first() ; node != NULL; node = filt.next() )
-			renderNode(gCameraDefaultMesh, node, FrontClipPos(), BackClipPos());
+			renderNode(meshCamera, node, FrontClipPos(), BackClipPos());
 	}
 }
 
 void Renderer::renderWidget(TargetChains chain)
 {
+	const Camera* widgetCamera = getWidgetCamera();
+	if ( !widgetCamera )
+		return;
+
 	SceneNode* postRoot = rootScene->getRenderSectionNode(Renderer::Section::Post, 0);
 	if ( !postRoot )
 		return;
@@ -886,12 +886,14 @@ void Renderer::renderWidget(TargetChains chain)
 
 	GraphicObjectNode* node = renderFilter.first();
 	for ( ; node != NULL; node = renderFilter.next() )
-		renderNode(gCameraWidget, node);
+		renderNode(widgetCamera, node);
 }
 
 void Renderer::renderTextOverlays(TargetChains chain)
 {
-	if ( labelsOn )
+	const Camera* meshCamera = getMeshCamera();
+
+	if ( labelsOn && meshCamera )
 	{
 		SceneNode* mainRoot = rootScene->getRenderSectionNode(Renderer::Section::Main, currentFrame);
 		if ( !mainRoot )
@@ -901,11 +903,11 @@ void Renderer::renderTextOverlays(TargetChains chain)
 
 		GraphicObjectNode* node = renderFilter.first();
 		for ( ; node != NULL; node = renderFilter.next() )
-			renderLabel(chain, gCameraDefaultMesh, node);
+			renderLabel(chain, meshCamera, node);
 	}
 
-	if ( scaleBarOn )
-		renderScaleValue(chain, gCameraDefaultMesh);
+	if ( scaleBarOn && meshCamera )
+		renderScaleValue(chain, meshCamera);
 
 	if ( frameNumOn )
 		renderFrameNum(chain);
@@ -922,9 +924,12 @@ void Renderer::startRender(TargetChains chain)
 		resetViewPort(chain);
 
 	// Set up the camera projections
-	gCameraText->setViewportSize(getViewportSize(chain));
-	gCameraWidget->setViewportSize(getViewportSize(chain));
-	gCameraDefaultMesh->setViewportSize(getViewportSize(chain));
+	if ( Camera* textCamera = getTextCamera() )
+		textCamera->setViewportSize(getViewportSize(chain));
+	if ( Camera* widgetCamera = getWidgetCamera() )
+		widgetCamera->setViewportSize(getViewportSize(chain));
+	if ( Camera* meshCamera = getMeshCamera() )
+		meshCamera->setViewportSize(getViewportSize(chain));
 
 	attachTargets(chain, RenderTargetTypes::DefaultRT, DepthTargetTypes::DefaultDT);
 
@@ -1012,7 +1017,7 @@ std::string Renderer::preprocessShader(const std::string& shader, const std::map
 	if (missingDef.size() > 0)
 	{
 		std::string err = std::string("Missing definition for ") + missingDef;
-		sendErrMessage(err);
+		sendErrMessage(context, err);
 
 		return "";
 	}
@@ -1403,13 +1408,13 @@ IDXGISwapChain1* Renderer::createSwapChain(HWND hWnd, Vec<size_t> dims, bool ste
 		swapDesc.Flags = flags;
 		HRESULT hr = renderFactory->CreateSwapChainForHwnd(renderDevice, hWnd, &swapDesc, NULL, NULL, &swapChain);
 		if ( FAILED(hr) )
-			sendHrErrMessage(hr);
+			sendHrErrMessage(context, hr);
 	}
 	else
 	{
 		HRESULT hr = renderFactory->CreateSwapChainForComposition(renderDevice, &swapDesc, nullptr, &swapChain);
 		if ( FAILED(hr) )
-			sendHrErrMessage(hr);
+			sendHrErrMessage(context, hr);
 	}
 
 	return swapChain;
@@ -1442,7 +1447,7 @@ ID3D11SamplerState* Renderer::createSamplerState(InterpTypes interpType)
 	ID3D11SamplerState* sampler;
 	HRESULT hr = renderDevice->CreateSamplerState(&samplerDesc, &sampler);
 	if (FAILED(hr))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return sampler;
 }
@@ -1452,7 +1457,7 @@ ID3D11ShaderResourceView* Renderer::createShaderResourceView(ID3D11Resource* tex
 	ID3D11ShaderResourceView* resourceView;
 	HRESULT hr = renderDevice->CreateShaderResourceView(textureResource, NULL, &resourceView);
 	if( FAILED( hr ))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return resourceView;
 }
@@ -1462,7 +1467,7 @@ ID3D11RenderTargetView* Renderer::createRenderTargetView(ID3D11Resource* texture
 	ID3D11RenderTargetView* targetView;
 	HRESULT hr = renderDevice->CreateRenderTargetView(textureResource, NULL, &targetView);
 	if( FAILED( hr ))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return targetView;
 }
@@ -1472,7 +1477,7 @@ ID3D11DepthStencilView* Renderer::createDepthTargetView(ID3D11Resource* textureR
 	ID3D11DepthStencilView* depthView;
 	HRESULT hr = renderDevice->CreateDepthStencilView(textureResource, NULL, &depthView);
 	if( FAILED( hr ) )
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return depthView;
 }
@@ -1483,7 +1488,7 @@ ID3D11Texture2D* Renderer::createTexture2D(D3D11_TEXTURE2D_DESC* desc, D3D11_SUB
 
 	HRESULT hr = renderDevice->CreateTexture2D(desc, initData, &texture2D );
 	if( FAILED( hr ))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return texture2D;
 }
@@ -1494,7 +1499,7 @@ ID3D11Texture3D* Renderer::createTexture3D(D3D11_TEXTURE3D_DESC* desc, D3D11_SUB
 
 	HRESULT hr = renderDevice->CreateTexture3D(desc, initData, &texture3D );
 	if( FAILED( hr ))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(context, hr);
 
 	return texture3D;
 }
@@ -1734,14 +1739,15 @@ void Renderer::incrementFrame()
 	if (currentFrame >= numFrames)
 	{
 		currentFrame = 0;
-		if (gCapture)
+		if (context != nullptr && context->capture)
 		{
-			gCapture = false;
-			gPlay = false;
+			context->capture = false;
+			context->play = false;
 		}
 	}
 
-	gMsgQueueToMex.addMessage("timeChange",currentFrame+1);
+	if (context != nullptr)
+		context->msgQueueToMex.addMessage("timeChange",currentFrame+1);
 }
 
 void Renderer::decrementFrame()
@@ -1749,7 +1755,8 @@ void Renderer::decrementFrame()
 	if (currentFrame!=0)
 		--currentFrame;
 
-	gMsgQueueToMex.addMessage("timeChange",currentFrame+1);
+	if (context != nullptr)
+		context->msgQueueToMex.addMessage("timeChange",currentFrame+1);
 }
 
 unsigned int Renderer::getNumberOfFrames()
@@ -1791,6 +1798,21 @@ void Renderer::setDpiScale(int scale, TargetChains selectChain)
 }
 
 
+Camera* Renderer::getMeshCamera() const
+{
+	return (context != nullptr) ? context->cameraDefaultMesh.get() : nullptr;
+}
+
+Camera* Renderer::getWidgetCamera() const
+{
+	return (context != nullptr) ? context->cameraWidget.get() : nullptr;
+}
+
+Camera* Renderer::getTextCamera() const
+{
+	return (context != nullptr) ? context->cameraText.get() : nullptr;
+}
+
 unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
 {
 	// Run a full render to capture render target chain
@@ -1804,14 +1826,12 @@ unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
 
 HRESULT Renderer::captureWindow(std::string* filenameOut)
 {
-	static int nt = 0;
-
 	CHAR wsz[1024];
 
-	nt++;
+	++captureCounter;
 
 	memset(wsz, 0, sizeof(wsz));
-	sprintf_s(wsz, "%s\\%s_%05d.png", captureFilePath.c_str(),captureFileName.c_str(), nt);
+	sprintf_s(wsz, "%s\\%s_%05d.png", captureFilePath.c_str(),captureFileName.c_str(), captureCounter);
 
 	if (filenameOut!=NULL)
 		*filenameOut = wsz;

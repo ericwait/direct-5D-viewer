@@ -2,7 +2,7 @@
 
 #include "MexCommand.h"
 #include "Threads.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 #include "Messages/LoadMessages.h"
 
 // Now MEXFUNCTION_LINKAGE will include __declspec(dllexport) or equivalent
@@ -14,8 +14,8 @@ MEXFUNCTION_LINKAGE void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const 
 
 extern "C" MEXFUNCTION_LINKAGE void exitFunc()
 {
-    gMsgQueueToDirectX.pushMessage(new MessageClose(), true);
+    getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageClose(), true);
     cleanUp();
-    gMsgQueueToMex.clear();
-    gMsgQueueToDirectX.clear();
+    getMexSession().viewer->msgQueueToMex.clear();
+    getMexSession().viewer->msgQueueToDirectX.clear();
 }

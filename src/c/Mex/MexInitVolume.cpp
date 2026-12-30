@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/LoadMessages.h"
 
 void MexInitVolume::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	// check the message queue for an error message before continuing
-	if ( gMsgQueueToMex.hasError() )
+	if ( getMexSession().viewer->msgQueueToMex.hasError() )
 		return;
 
 	mwSize numDims = mxGetNumberOfElements(prhs[0]);
@@ -36,7 +36,7 @@ void MexInitVolume::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* 
 	Vec<float> physSize = Vec<float>(dims) * physVoxel;
 
 	const bool columnMajor = true;
-	gMsgQueueToDirectX.pushMessage(new MessageInitVolume(numFrames, numChannels, dims, physSize, columnMajor));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageInitVolume(numFrames, numChannels, dims, physSize, columnMajor));
 }
 
 std::string MexInitVolume::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

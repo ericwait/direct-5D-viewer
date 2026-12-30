@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/LoadMessages.h"
 #include "Messages/RenderMessages.h"
 
 void MexClearTextureFrame::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-    if(gMsgQueueToMex.hasError())
+    if(getMexSession().viewer->msgQueueToMex.hasError())
         return;
 
     int frame = (int)mxGetScalar(prhs[0]);
@@ -23,7 +23,7 @@ void MexClearTextureFrame::execute(int nlhs, mxArray* plhs[], int nrhs, const mx
             texType = GraphicObjectTypes::ProcessedVolume;
     }
 
-    gMsgQueueToDirectX.pushMessage(new MessageClearTextureFrame(texType,frame));
+    getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageClearTextureFrame(texType,frame));
 }
 
 std::string MexClearTextureFrame::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

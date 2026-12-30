@@ -1,11 +1,11 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexResetView::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	gMsgQueueToDirectX.pushMessage(new MessageResetView());
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageResetView());
 }
 
 std::string MexResetView::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

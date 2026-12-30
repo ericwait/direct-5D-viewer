@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexSetDpiScale::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	int dpiScale = (int)mxGetScalar(prhs[0]);
-	gMsgQueueToDirectX.pushMessage(new MessageSetDpiScale(dpiScale));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetDpiScale(dpiScale));
 }
 
 std::string MexSetDpiScale::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

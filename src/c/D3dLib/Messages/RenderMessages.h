@@ -9,5 +9,5 @@ public:
 	MessageUpdateRender() {}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 };

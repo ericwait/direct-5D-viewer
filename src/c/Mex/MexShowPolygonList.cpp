@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -14,7 +14,7 @@ void MexShowPolygonList::execute(int nlhs, mxArray* plhs[], int nrhs, const mxAr
 	for ( mwSize i = 0; i < numPolys; ++i )
 		polyMsg->setPoly((int) polyList[i]);
 
-	gMsgQueueToDirectX.pushMessage(polyMsg);
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(polyMsg);
 }
 
 std::string MexShowPolygonList::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

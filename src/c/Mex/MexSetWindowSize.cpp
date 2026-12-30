@@ -1,14 +1,14 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
-#include "WindowMessages.h"
+#include "Messages/ViewMessages.h"
 
 void MexSetWindowSize::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	int width = (int)mxGetScalar(prhs[0]);
 	int height = (int)mxGetScalar(prhs[1]);
 
-	gMsgQueueToDirectX.pushMessage(new MessageSetWindowSize(width, height));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetWindowSize(width, height));
 }
 
 std::string MexSetWindowSize::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

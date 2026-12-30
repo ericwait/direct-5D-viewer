@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexSetBorderColor::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	Vec<float> bgColor((double*)mxGetData(prhs[0]));
-	gMsgQueueToDirectX.pushMessage(new MessageSetObjectColor(GraphicObjectTypes::Border, bgColor));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetObjectColor(GraphicObjectTypes::Border, bgColor));
 }
 
 std::string MexSetBorderColor::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

@@ -1,28 +1,43 @@
 #include "Messages/MessageHelpers.h"
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 
 // Called from mex messages and from window proc
-void setObjectTypeVisibility(GraphicObjectTypes type, bool visible)
+void setObjectTypeVisibility(ViewerContext& ctx, GraphicObjectTypes type, bool visible)
 {
-	for ( auto& itr : gRenderer->allSceneObjects(type) )
+	if ( !ctx.renderer )
+		return;
+
+	for ( auto& itr : ctx.renderer->allSceneObjects(type) )
 		itr.second->setRenderable(visible);
 }
 
-void setObjectTypeColor(GraphicObjectTypes type, Vec<float> color, float alpha)
+void setObjectTypeColor(ViewerContext& ctx, GraphicObjectTypes type, Vec<float> color, float alpha)
 {
-	for ( auto& itr : gRenderer->allSceneObjects(type) )
+	if ( !ctx.renderer )
+		return;
+
+	for ( auto& itr : ctx.renderer->allSceneObjects(type) )
 		itr.second->setColor(color, alpha);
 }
 
-void setObjectWireframe(GraphicObjectTypes type, bool wireframe)
+void setObjectWireframe(ViewerContext& ctx, GraphicObjectTypes type, bool wireframe)
 {
-	for ( auto& itr : gRenderer->allSceneObjects(type) )
+	if ( !ctx.renderer )
+		return;
+
+	for ( auto& itr : ctx.renderer->allSceneObjects(type) )
 		itr.second->setWireframe(wireframe);
 }
 
-void setObjectLighting(GraphicObjectTypes type, bool lightingOn)
+void setObjectLighting(ViewerContext& ctx, GraphicObjectTypes type, bool lightingOn)
 {
-	for ( auto& itr : gRenderer->allSceneObjects(type) )
+	if ( !ctx.renderer )
+		return;
+
+	for ( auto& itr : ctx.renderer->allSceneObjects(type) )
 		itr.second->setLightOn(lightingOn);
 }

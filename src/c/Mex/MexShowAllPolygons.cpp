@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexShowAllPolygons::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool polyOn = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageShowObjectType(GraphicObjectTypes::Polygons, polyOn));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageShowObjectType(GraphicObjectTypes::Polygons, polyOn));
 }
 
 std::string MexShowAllPolygons::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

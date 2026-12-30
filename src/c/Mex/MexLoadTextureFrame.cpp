@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/LoadMessages.h"
 
@@ -7,7 +7,7 @@ void MexLoadTextureFrame::execute(int nlhs, mxArray* plhs[], int nrhs, const mxA
 {
 	// check the message queue for an error message before continuing
 
-	if ( gMsgQueueToMex.hasError() )
+	if ( getMexSession().viewer->msgQueueToMex.hasError() )
 		return;
 
 	const mwSize* DIMS = mxGetDimensions(prhs[0]);
@@ -38,7 +38,7 @@ void MexLoadTextureFrame::execute(int nlhs, mxArray* plhs[], int nrhs, const mxA
 			texType = GraphicObjectTypes::ProcessedVolume;
 	}
 
-	gMsgQueueToDirectX.pushMessage(new MessageLoadTextureFrame(texType, MAT_TO_C(frame), image), true);
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageLoadTextureFrame(texType, MAT_TO_C(frame), image), true);
 }
 
 std::string MexLoadTextureFrame::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

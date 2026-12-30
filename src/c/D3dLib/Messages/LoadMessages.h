@@ -11,7 +11,7 @@ public:
 	MessageClose(){}
 
 protected:
-	virtual bool process(){return false;}
+	bool process(ViewerContext& ctx) override{return false;}
 };
 
 
@@ -22,7 +22,7 @@ public:
 	MessageInitVolume(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physSize, bool columnMajor);
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool columnMajor;
@@ -41,7 +41,7 @@ public:
 	MessageLoadTextureFrame(GraphicObjectTypes type, int frame, unsigned char* data);
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes textureType;
@@ -56,7 +56,7 @@ public:
     MessageClearTextureFrame(GraphicObjectTypes type, int frame);
 
 protected:
-    virtual bool process();
+    bool process(ViewerContext& ctx) override;
 
 private:
     GraphicObjectTypes textureType;
@@ -70,7 +70,7 @@ public:
 	MessageLoadTexture(GraphicObjectTypes inType, unsigned char* inData);
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes textureType;
@@ -84,7 +84,7 @@ public:
     MessageClearAllTexture(GraphicObjectTypes inType);
 
 protected:
-    virtual bool process();
+    bool process(ViewerContext& ctx) override;
 
 private:
     GraphicObjectTypes textureType;
@@ -99,16 +99,12 @@ public:
 	virtual ~MessageLoadPolys();
 
 	void addPoly(QueuePolygon* newPolygon);
-	static void clearRootNodes();
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	std::vector<QueuePolygon*> polygons;
-
-	// TODO: Get rid of this!
-	static std::vector<SceneNode*> rootNodes;
 };
 
 
@@ -118,7 +114,7 @@ public:
 	MessageDeletePoly(int index) : index(index){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	int index;
@@ -131,5 +127,5 @@ public:
 	MessageDeleteAllPolys(){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 };

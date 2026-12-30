@@ -10,10 +10,12 @@
 #pragma once
 #include <Windows.h>
 
-#include <string>
+struct WindowContext;
 
-// Implemented in Initialization.cpp
-extern HWND gWindowHandle;
+// Registers the window class (if needed), creates the window described by
+// winCtx and initializes the render resources of winCtx.viewer for it.
+// On success winCtx.hwnd is valid and winCtx.viewer->onSetWindowSize is wired.
+HRESULT windowInit(HINSTANCE hInstance, int nCmdShow, WindowContext& winCtx);
 
-HRESULT windowInit(HINSTANCE hInstance,int nCmdShow,std::string rootDir);
-extern const TCHAR szWndClassName[];
+// Undoes windowInit: releases the viewer's render resources, then destroys the window.
+void windowShutdown(WindowContext& winCtx);

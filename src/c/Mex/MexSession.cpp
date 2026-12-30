@@ -7,22 +7,21 @@
 // See the LICENSE file in the project root for full license text.
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "Global/Vec.h"
-#include "Global/Globals.h"
-#include "Global/ErrorMsg.h"
-#include "Messages/MessageQueue.h"
-#include "Messages/LoadData.h"
+#include "MexSession.h"
+#include "WindowContext.h"
 
-#include <Windows.h>
+MexSession::MexSession()
+	: viewer(std::make_unique<ViewerContext>()), windowCtx(std::make_unique<WindowContext>())
+{
+	windowCtx->viewer = viewer.get();
+}
 
-#include <set>
+// Out of line so that WindowContext can stay forward-declared in the header
+MexSession::~MexSession() = default;
 
-DWORD threadID;
-HANDLE gTermEvent = NULL;
-std::atomic<bool> gRendererInit(false);
-
-bool registerExitFunction = false;
-HANDLE messageLoopHandle = NULL;
-
-ReturnQueue gMsgQueueToMex;
-MessageQueue gMsgQueueToDirectX(true);
+MexSession& getMexSession()
+{
+	// Constructed on first use and destroyed when the MEX dll unloads
+	static MexSession session;
+	return session;
+}

@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/LoadMessages.h"
 #include "Messages/RenderMessages.h"
 
 void MexClearAllTextures::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-    if(gMsgQueueToMex.hasError())
+    if(getMexSession().viewer->msgQueueToMex.hasError())
         return;
 
     GraphicObjectTypes texType = GraphicObjectTypes::OriginalVolume;
@@ -21,7 +21,7 @@ void MexClearAllTextures::execute(int nlhs, mxArray* plhs[], int nrhs, const mxA
             texType = GraphicObjectTypes::ProcessedVolume;
     }
 
-    gMsgQueueToDirectX.pushMessage(new MessageClearAllTexture(texType));
+    getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageClearAllTexture(texType));
 }
 
 std::string MexClearAllTextures::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

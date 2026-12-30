@@ -1,13 +1,16 @@
 #include "Messages/RenderMessages.h"
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 
-bool MessageUpdateRender::process()
+bool MessageUpdateRender::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->forceUpdate();
+	ctx.renderer->forceUpdate();
 
 	return true;
 }

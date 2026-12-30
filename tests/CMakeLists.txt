@@ -2,7 +2,8 @@
 #
 # The suite is a single plain C++20 executable with its own minimal harness
 # (TestFramework.h), so it needs no downloads beyond what D3dLib already uses.
-# Nothing here creates a window, a D3D device, or touches the global queues.
+# Nothing here creates a window or a D3D device, and there is no global state:
+# every test builds its own queues / ViewerContext instances.
 
 set(D3dLibTests_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/TestFramework.h
@@ -13,6 +14,7 @@ set(D3dLibTests_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ReturnQueueTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VecTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/VertexLayoutTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ViewerContextTests.cpp
 )
 
 add_executable(D3dLibTests ${D3dLibTests_SOURCES})

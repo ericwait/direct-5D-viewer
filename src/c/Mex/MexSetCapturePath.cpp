@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
@@ -10,7 +10,7 @@ void MexSetCapturePath::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArr
 	mxGetString(prhs[0], filePath, 512);
 	mxGetString(prhs[1], fileName, 255);
 
-	gMsgQueueToDirectX.pushMessage(new MessageSetCapturePath(filePath, fileName));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetCapturePath(filePath, fileName));
 }
 
 std::string MexSetCapturePath::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

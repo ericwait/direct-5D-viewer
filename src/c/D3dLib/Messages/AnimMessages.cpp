@@ -1,73 +1,73 @@
 #include "Messages/AnimMessages.h"
 
 
-bool MessageSetMovieFrame::process()
+bool MessageSetMovieFrame::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setCurrentFrame(frame);
+	ctx.renderer->setCurrentFrame(frame);
 
 	return true;
 }
 
 
 
-bool MessageSetCapturePath::process()
+bool MessageSetCapturePath::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setCaptureFilePath(path);
-	gRenderer->setCaptureFileName(filename);
+	ctx.renderer->setCaptureFilePath(path);
+	ctx.renderer->setCaptureFileName(filename);
 
 	return true;
 }
 
 
-bool MessageSetCaptureSize::process()
+bool MessageSetCaptureSize::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->resizeViewPort(captureSize, TargetChains::Capture);
+	ctx.renderer->resizeViewPort(captureSize, TargetChains::Capture);
 
 	return true;
 }
 
 
 
-bool MessageCaptureWindow::process()
+bool MessageCaptureWindow::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
 	if ( outData != NULL )
 	{
 		Vec<size_t> dims;
-		outData->data = gRenderer->captureWindow(dims);
+		outData->data = ctx.renderer->captureWindow(dims);
 
 		outData->width = dims.x;
 		outData->height = dims.y;
 	}
 	else
-		gRenderer->captureWindow(nullptr);
+		ctx.renderer->captureWindow(nullptr);
 
 	return true;
 }
 
 
 
-bool MessageCaptureSpinMovie::process()
+bool MessageCaptureSpinMovie::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->resetRootWorldTransform();
-	//gCameraDefaultMesh->resetCamera();
+	ctx.renderer->resetRootWorldTransform();
+	//ctx.cameraDefaultMesh->resetCamera();
 
-	gCapture = true;
-	gRotate = true;
+	ctx.capture = true;
+	ctx.rotate = true;
 
 	return true;
 }

@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -16,7 +16,7 @@ void MexShowTexture::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray*
 		showType = GraphicObjectTypes::ProcessedVolume;
 
 	for ( int i=GraphicObjectTypes::OriginalVolume; i < GraphicObjectTypes::NumGO; ++i )
-		gMsgQueueToDirectX.pushMessage(new MessageShowObjectType((GraphicObjectTypes)i, (showType == i)));
+		getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageShowObjectType((GraphicObjectTypes)i, (showType == i)));
 }
 
 std::string MexShowTexture::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -37,7 +37,7 @@ void MexTransferFunction::execute(int nlhs, mxArray* plhs[], int nrhs, const mxA
 			mxArray* mxC = mxGetField(prhs[0], c, "c");
 			msg->setTransferFcn(Vec<float>((float)mxGetScalar(mxA), (float)mxGetScalar(mxB), (float)mxGetScalar(mxC)));
 
-			gMsgQueueToDirectX.pushMessage(msg);
+			getMexSession().viewer->msgQueueToDirectX.pushMessage(msg);
 		}
 	}
 }

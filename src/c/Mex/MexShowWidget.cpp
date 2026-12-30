@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexShowWidget::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool widgetOn = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageShowObjectType(GraphicObjectTypes::Widget, widgetOn));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageShowObjectType(GraphicObjectTypes::Widget, widgetOn));
 }
 
 std::string MexShowWidget::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

@@ -5,16 +5,18 @@
 #include <vector>
 #include <set>
 
-std::shared_ptr<MeshPrimitive> createPolygonMesh(double* faceData, size_t numFaces, double* vertData, size_t numVerts, double* normData, size_t numNormals, const Color& color);
+class ViewerContext;
 
-void clearTextureFrame(int frame, GraphicObjectTypes typ);
-void clearAllTextures(GraphicObjectTypes type);
+std::shared_ptr<MeshPrimitive> createPolygonMesh(ViewerContext& ctx, double* faceData, size_t numFaces, double* vertData, size_t numVerts, double* normData, size_t numNormals, const Color& color);
 
-HRESULT createBorder(Vec<float> scale);
-HRESULT initVolume(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor);
-HRESULT loadTextureFrame(GraphicObjectTypes typ, int frame, unsigned char* image);
-HRESULT loadVolumeTexture(unsigned char* image, GraphicObjectTypes typ);
+void clearTextureFrame(ViewerContext& ctx, int frame, GraphicObjectTypes typ);
+void clearAllTextures(ViewerContext& ctx, GraphicObjectTypes type);
 
-void attachWidget(double* arrowFaces, size_t numArrowFaces, double* arrowVerts, size_t numArrowVerts, double* arrowNorms, size_t numArrowNorms,
+HRESULT createBorder(ViewerContext& ctx, Vec<float> scale);
+HRESULT initVolume(ViewerContext& ctx, int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor);
+HRESULT loadTextureFrame(ViewerContext& ctx, GraphicObjectTypes typ, int frame, unsigned char* image);
+HRESULT loadVolumeTexture(ViewerContext& ctx, unsigned char* image, GraphicObjectTypes typ);
+
+void attachWidget(ViewerContext& ctx, double* arrowFaces, size_t numArrowFaces, double* arrowVerts, size_t numArrowVerts, double* arrowNorms, size_t numArrowNorms,
 	double* sphereFaces, size_t numSphereFaces, double* sphereVerts, size_t numSphereVerts, double* sphereNorms, size_t numSphereNorms);
 

@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexToggleWireframe::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool wireframe = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageSetPolyWireframe(wireframe));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetPolyWireframe(wireframe));
 }
 
 std::string MexToggleWireframe::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

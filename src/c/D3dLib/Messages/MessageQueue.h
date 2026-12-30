@@ -17,7 +17,7 @@ public:
 	void close();
 
 	bool pushMessage(Message* message, bool forceWait = false);
-	bool processNext();
+	bool processNext(ViewerContext& ctx);
 
 	size_t getNumMessages() const;
 	HANDLE getWakeEvent() const { return wakeEvent; }

@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 #include "Messages/QueuePolygon.h"
 
 #include "Messages/LoadMessages.h"
@@ -70,12 +70,12 @@ void MexAddPolygons::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray*
 		loadMsg->addPoly(newPoly);
 	}
 
-	gMsgQueueToDirectX.pushMessage(loadMsg);
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(loadMsg);
 }
 
 std::string MexAddPolygons::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	if(gRenderer==NULL)
+	if(!getMexSession().viewer->renderer)
 		return "No renderer instantiated!";
 
 	if (nrhs != 1)

@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -8,7 +8,7 @@ void MexSetBackgroundColor::execute(int nlhs, mxArray* plhs[], int nrhs, const m
 	double* colorData = (double*) mxGetData(prhs[0]);
 	Vec<float> color(colorData);
 
-	gMsgQueueToDirectX.pushMessage(new MessageSetBackgroundColor(color));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetBackgroundColor(color));
 }
 
 std::string MexSetBackgroundColor::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
 void MexSetFrame::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	int frame = (int)mxGetScalar(prhs[0]);
-	gMsgQueueToDirectX.pushMessage(new MessageSetMovieFrame(MAT_TO_C(frame)));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetMovieFrame(MAT_TO_C(frame)));
 }
 
 std::string MexSetFrame::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

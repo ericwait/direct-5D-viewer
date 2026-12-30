@@ -1,5 +1,5 @@
 #include "Global/Vec.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 #include "Messages/LoadData.h"
 #include "Messages/MessageQueue.h"
 
@@ -10,12 +10,14 @@
 
 HRESULT loadWidget(const mxArray* widget[])
 {
-	if (gRenderer == NULL) return E_FAIL;
+	ViewerContext& viewer = *getMexSession().viewer;
 
-	while (!gRendererInit)
+	if (!viewer.renderer) return E_FAIL;
+
+	while (!viewer.rendererInit)
 		Sleep(10);
 
-	//gRenderer->getMutex();
+	//viewer.renderer->getMutex();
 
 	size_t numArrowFaces = mxGetM(widget[0]);
 	size_t numArrowVerts = mxGetM(widget[1]);
@@ -51,10 +53,10 @@ HRESULT loadWidget(const mxArray* widget[])
 	double* sphereVerts = (double*)mxGetData(widget[4]);
 	double* sphereNorms = (double*)mxGetData(widget[5]);
 
-	attachWidget(arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNormals,
+	attachWidget(viewer, arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNormals,
 				sphereFaces, numSphereFaces, sphereVerts, numSphereVerts, sphereNorms, numSphereNormals);
 
-	//gRenderer->releaseMutex();
+	//viewer.renderer->releaseMutex();
 
 	return S_OK;
 }

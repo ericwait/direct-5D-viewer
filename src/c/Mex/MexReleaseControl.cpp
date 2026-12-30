@@ -1,11 +1,11 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
 void MexReleaseControl::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	gMsgQueueToDirectX.pushMessage(new MessageReleaseControl());
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageReleaseControl());
 }
 
 std::string MexReleaseControl::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

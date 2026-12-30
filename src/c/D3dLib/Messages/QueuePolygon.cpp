@@ -1,5 +1,5 @@
 #include "Messages/QueuePolygon.h"
-#include "Global/Globals.h"
+#include "Global/Defines.h"
 #include "D3d/VolumeInfo.h"
 
 QueuePolygon::QueuePolygon(size_t numFaces, size_t numVerts, size_t numNormals, int frame, int index, std::string label)

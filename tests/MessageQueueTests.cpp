@@ -9,6 +9,7 @@
 
 #include "TestFramework.h"
 
+#include "Global/ViewerContext.h"
 #include "Messages/MessageQueue.h"
 
 #include <atomic>
@@ -17,8 +18,8 @@
 #include <thread>
 #include <vector>
 
-// Every test uses its own local MessageQueue; the global gMsgQueueToDirectX is
-// never touched.
+// Every test uses its own local MessageQueue and ViewerContext: there is no
+// shared state between tests (or anywhere else in D3dLib).
 
 namespace
 {
@@ -46,7 +47,7 @@ namespace
 		~TestMessage() override { ++probe.destroyed; }
 
 	protected:
-		bool process() override
+		bool process(ViewerContext& /*ctx*/) override
 		{
 			// order is only ever touched by the single consuming thread
 			if ( order )
@@ -113,6 +114,7 @@ namespace
 
 TEST_CASE(MessageQueue, ProcessesMessagesInFifoOrder)
 {
+	ViewerContext ctx;
 	Probe probe;
 	std::vector<int> order;
 
@@ -125,7 +127,7 @@ TEST_CASE(MessageQueue, ProcessesMessagesInFifoOrder)
 	CHECK_EQ(queue.getNumMessages(), size_t(5));
 
 	for ( int i = 0; i < 5; ++i )
-		CHECK(queue.processNext());
+		CHECK(queue.processNext(ctx));
 
 	CHECK(order == std::vector<int>({1, 2, 3, 4, 5}));
 	CHECK_EQ(queue.getNumMessages(), size_t(0));
@@ -138,22 +140,23 @@ TEST_CASE(MessageQueue, ProcessesMessagesInFifoOrder)
 // Regression: processNext() used to front()/pop() an empty std::queue (UB).
 TEST_CASE(MessageQueue, ProcessNextOnEmptyQueueIsSafe)
 {
+	ViewerContext ctx;
 	MessageQueue queue(true);
 
 	// Never opened
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	CHECK_EQ(queue.getNumMessages(), size_t(0));
 
 	queue.open();
 	for ( int i = 0; i < 100; ++i )
-		CHECK(queue.processNext());
+		CHECK(queue.processNext(ctx));
 
 	// Drained queue behaves the same as a never-filled one
 	Probe probe;
 	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(queue.processNext());
-	CHECK(queue.processNext());
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
+	CHECK(queue.processNext(ctx));
+	CHECK(queue.processNext(ctx));
 
 	CHECK_EQ(probe.processed.load(), 1);
 	CHECK_EQ(probe.destroyed.load(), 1);
@@ -161,12 +164,13 @@ TEST_CASE(MessageQueue, ProcessNextOnEmptyQueueIsSafe)
 
 	// The queue is still usable afterwards
 	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	CHECK_EQ(probe.processed.load(), 2);
 }
 
 TEST_CASE(MessageQueue, ProcessNextReportsMessageFailure)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 	queue.open();
@@ -174,8 +178,8 @@ TEST_CASE(MessageQueue, ProcessNextReportsMessageFailure)
 	CHECK(queue.pushMessage(new TestMessage(probe, 0, nullptr, false)));
 	CHECK(queue.pushMessage(new TestMessage(probe, 1, nullptr, true)));
 
-	CHECK(!queue.processNext());
-	CHECK(queue.processNext());
+	CHECK(!queue.processNext(ctx));
+	CHECK(queue.processNext(ctx));
 
 	// A failed message is still consumed and freed
 	CHECK_EQ(probe.processed.load(), 2);
@@ -184,6 +188,7 @@ TEST_CASE(MessageQueue, ProcessNextReportsMessageFailure)
 
 TEST_CASE(MessageQueue, PushToClosedQueueQueuesWithoutBlocking)
 {
+	ViewerContext ctx;
 	Probe probe;
 	{
 		MessageQueue queue(true);
@@ -207,6 +212,7 @@ TEST_CASE(MessageQueue, PushToClosedQueueQueuesWithoutBlocking)
 
 TEST_CASE(MessageQueue, ForceWaitIsIgnoredWhenWaitingNotAllowed)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(false);
 	queue.open();
@@ -215,12 +221,13 @@ TEST_CASE(MessageQueue, ForceWaitIsIgnoredWhenWaitingNotAllowed)
 	CHECK(queue.pushMessage(new TestMessage(probe), true));
 	CHECK_EQ(queue.getNumMessages(), size_t(1));
 
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	CHECK_EQ(probe.processed.load(), 1);
 }
 
 TEST_CASE(MessageQueue, WakeEventSignaledOnPush)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 
@@ -240,7 +247,7 @@ TEST_CASE(MessageQueue, WakeEventSignaledOnPush)
 	CHECK(!isSignaled(wakeEvent));
 
 	// Processing does not signal; only new work (or open/close) does
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	CHECK(!isSignaled(wakeEvent));
 
 	// Several pushes collapse into one wake-up of the auto-reset event
@@ -256,6 +263,7 @@ TEST_CASE(MessageQueue, WakeEventSignaledOnPush)
 
 TEST_CASE(MessageQueue, WakeEventWakesWaitingConsumerThread)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 	queue.open();
@@ -267,7 +275,7 @@ TEST_CASE(MessageQueue, WakeEventWakesWaitingConsumerThread)
 		// Mirrors the render loop: sleep on the event, then drain the queue
 		waitResult = WaitForSingleObject(queue.getWakeEvent(), 10000);
 		while ( queue.getNumMessages() > 0 )
-			queue.processNext();
+			queue.processNext(ctx);
 	});
 
 	CHECK(queue.pushMessage(new TestMessage(probe)));
@@ -279,6 +287,7 @@ TEST_CASE(MessageQueue, WakeEventWakesWaitingConsumerThread)
 
 TEST_CASE(MessageQueue, BlockingPushWaitsUntilMessageProcessed)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 	queue.open();
@@ -293,7 +302,7 @@ TEST_CASE(MessageQueue, BlockingPushWaitsUntilMessageProcessed)
 	CHECK_EQ(probe.processed.load(), 0);
 
 	const auto start = std::chrono::steady_clock::now();
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 
 	// ...and wake promptly once it has been processed
 	REQUIRE(producer.waitForReturn());
@@ -306,6 +315,7 @@ TEST_CASE(MessageQueue, BlockingPushWaitsUntilMessageProcessed)
 
 TEST_CASE(MessageQueue, BlockingPushWaitsForEarlierMessagesToo)
 {
+	ViewerContext ctx;
 	Probe probe;
 	std::vector<int> order;
 
@@ -319,12 +329,12 @@ TEST_CASE(MessageQueue, BlockingPushWaitsForEarlierMessagesToo)
 	REQUIRE(testfw::waitUntil([&]() { return queue.getNumMessages() == 3; }));
 
 	// Draining only part of the backlog must not release the producer
-	CHECK(queue.processNext());
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
+	CHECK(queue.processNext(ctx));
 	std::this_thread::sleep_for(blockedObservation);
 	CHECK(!producer.hasReturned());
 
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	REQUIRE(producer.waitForReturn());
 
 	CHECK_EQ(producer.getProcessedAtReturn(), 3);
@@ -333,6 +343,7 @@ TEST_CASE(MessageQueue, BlockingPushWaitsForEarlierMessagesToo)
 
 TEST_CASE(MessageQueue, FailedMessageUnblocksWaitingProducer)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 	queue.open();
@@ -346,7 +357,7 @@ TEST_CASE(MessageQueue, FailedMessageUnblocksWaitingProducer)
 	std::this_thread::sleep_for(blockedObservation);
 	CHECK(!producer.hasReturned());
 
-	CHECK(!queue.processNext());
+	CHECK(!queue.processNext(ctx));
 	REQUIRE(producer.waitForReturn());
 
 	CHECK_EQ(producer.getProcessedAtReturn(), 1);
@@ -355,6 +366,7 @@ TEST_CASE(MessageQueue, FailedMessageUnblocksWaitingProducer)
 
 TEST_CASE(MessageQueue, CloseUnblocksWaitingProducer)
 {
+	ViewerContext ctx;
 	Probe probe;
 	MessageQueue queue(true);
 	queue.open();
@@ -383,12 +395,13 @@ TEST_CASE(MessageQueue, CloseUnblocksWaitingProducer)
 
 	queue.open();
 	CHECK(queue.pushMessage(new TestMessage(probe)));
-	CHECK(queue.processNext());
+	CHECK(queue.processNext(ctx));
 	CHECK_EQ(probe.processed.load(), 1);
 }
 
 TEST_CASE(MessageQueue, ManyBlockingProducersAllComplete)
 {
+	ViewerContext ctx;
 	const int numProducers = 4;
 	const int messagesPerProducer = 50;
 
@@ -420,7 +433,7 @@ TEST_CASE(MessageQueue, ManyBlockingProducersAllComplete)
 	{
 		WaitForSingleObject(queue.getWakeEvent(), 1);
 		while ( queue.getNumMessages() > 0 )
-			queue.processNext();
+			queue.processNext(ctx);
 	}
 
 	// Releases any producer still blocked if the loop above timed out

@@ -1,11 +1,11 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/LoadMessages.h"
 
 void MexDeleteAllPolygons::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	gMsgQueueToDirectX.pushMessage(new MessageDeleteAllPolys());
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageDeleteAllPolys());
 }
 
 std::string MexDeleteAllPolygons::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

@@ -35,6 +35,7 @@ class RenderTarget;
 class DepthTarget;
 class SwapChainTarget;
 class VolumeInfo;
+class ViewerContext;
 
 enum GraphicObjectTypes
 {
@@ -97,7 +98,10 @@ public:
 
 	static const float cornerVolumeDist;
 
-	Renderer();
+	// ctx is the viewer this renderer belongs to (non-owning). It supplies the
+	// cameras and receives error/status messages. It may be null, in which case
+	// nothing is reported and camera-dependent passes are skipped.
+	explicit Renderer(ViewerContext* ctx = nullptr);
 	~Renderer();
 
 //////////////////////////////////////////////////////////////////////////
@@ -173,6 +177,13 @@ public:
 	unsigned char* captureWindow(Vec<size_t>& dims);
 
 	std::string getDllDir() { return dllRoot; }
+
+	ViewerContext* getContext() const { return context; }
+
+	// Cameras are owned by the viewer context; these return null without one
+	Camera* getMeshCamera() const;
+	Camera* getWidgetCamera() const;
+	Camera* getTextCamera() const;
 
 //////////////////////////////////////////////////////////////////////////
 // Rendering to screen
@@ -276,6 +287,8 @@ private:
 
 
 	//Member variables 
+	ViewerContext* context;
+
 	bool isDirty;
 	bool isRendering;
 
@@ -360,6 +373,9 @@ private:
 	std::string captureFilePath;
 	std::string captureFileName;
 	std::string dllRoot;
+
+	// Sequence number for capture file names
+	int captureCounter{0};
 
 	static const int NUM_TIMES = 20;
 	UINT64 frameTimes[NUM_TIMES];

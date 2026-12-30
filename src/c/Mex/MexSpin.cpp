@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
 void MexSpin::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool spin = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageSetSpinning(spin));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetSpinning(spin));
 }
 
 std::string MexSpin::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

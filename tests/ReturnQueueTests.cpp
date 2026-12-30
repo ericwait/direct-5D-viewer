@@ -16,7 +16,7 @@
 #include <thread>
 #include <vector>
 
-// Every test uses its own local ReturnQueue; the global gMsgQueueToMex is never
+// Every test uses its own local ReturnQueue; no shared queue instance is ever
 // touched.
 
 TEST_CASE(ReturnQueue, DefaultStateIsEmptyAndClean)

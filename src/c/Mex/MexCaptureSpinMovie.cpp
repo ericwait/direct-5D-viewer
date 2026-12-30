@@ -1,11 +1,11 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
 void MexCaptureSpinMovie::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	gMsgQueueToDirectX.pushMessage(new MessageCaptureSpinMovie());
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageCaptureSpinMovie());
 }
 
 std::string MexCaptureSpinMovie::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

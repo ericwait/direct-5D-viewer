@@ -10,7 +10,11 @@
 #pragma once
 #include <Windows.h>
 
+class ViewerContext;
+
+// Thread entry point / blocking run loop. lpParam is a WindowContext* (non-owning)
+// that must stay alive, along with its ViewerContext, until this returns.
 DWORD WINAPI messageLoop(LPVOID lpParam);
 LRESULT CALLBACK wndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
-HRESULT checkMessage();
+HRESULT checkMessage(ViewerContext& viewer);
 void ClientResize(HWND hWnd, int nWidth, int nHeight);

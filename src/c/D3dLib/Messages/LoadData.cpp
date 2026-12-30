@@ -1,4 +1,7 @@
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 #include "Global/Vec.h"
 #include "D3d/VolumeInfo.h"
 #include "Messages/QueuePolygon.h"
@@ -12,7 +15,7 @@
 
 using std::vector;
 
-std::shared_ptr<MeshPrimitive> createPolygonMesh(double* faceData, size_t numFaces, double* vertData, size_t numVerts, double* normData, size_t numNormals, const Color& color)
+std::shared_ptr<MeshPrimitive> createPolygonMesh(ViewerContext& ctx, double* faceData, size_t numFaces, double* vertData, size_t numVerts, double* normData, size_t numNormals, const Color& color)
 {
 	std::vector<Vec<unsigned int>> faces;
 	std::vector<Vec<float>> verts;
@@ -48,13 +51,13 @@ std::shared_ptr<MeshPrimitive> createPolygonMesh(double* faceData, size_t numFac
 		curNormal.z = float(normData[i + 2 * numVerts]);
 	}
 
-	return std::make_shared<StaticColorMesh>(gRenderer, faces, verts, normals, color);
+	return std::make_shared<StaticColorMesh>(ctx.renderer.get(), faces, verts, normals, color);
 }
 
 
-HRESULT createBorder(Vec<float> scale)
+HRESULT createBorder(ViewerContext& ctx, Vec<float> scale)
 {
-	if (gRenderer == NULL)
+	if ( !ctx.renderer )
 		return E_FAIL;
 
 	std::vector<Vec<float>> vertices;
@@ -121,76 +124,82 @@ HRESULT createBorder(Vec<float> scale)
 			normals[faces[2 * i].e[0] + j] = triDir.normal();
 	}
 
-	std::shared_ptr<MeshPrimitive> borderMesh = std::make_shared<StaticColorMesh>(gRenderer, faces, vertices, normals, Color(0.0f,0.0f,0.0f,1.0f));
-	std::shared_ptr<PolygonMaterial> borderMat = std::make_shared<PolygonMaterial>(gRenderer);
+	std::shared_ptr<MeshPrimitive> borderMesh = std::make_shared<StaticColorMesh>(ctx.renderer.get(), faces, vertices, normals, Color(0.0f,0.0f,0.0f,1.0f));
+	std::shared_ptr<PolygonMaterial> borderMat = std::make_shared<PolygonMaterial>(ctx.renderer.get());
 	GraphicObjectNode* borderNode = new GraphicObjectNode(0, GraphicObjectTypes::Border, borderMesh, borderMat);
 	
 	borderNode->setLightOn(false);
-	gRenderer->attachToRootScene(borderNode, Renderer::Pre, 0);
+	ctx.renderer->attachToRootScene(borderNode, Renderer::Pre, 0);
 
 	return S_OK;
 }
 
-void clearAllTextures(GraphicObjectTypes type)
+void clearAllTextures(ViewerContext& ctx, GraphicObjectTypes type)
 {
-	gRenderer->removeSceneObjects(type);
+	if ( !ctx.renderer )
+		return;
+
+	ctx.renderer->removeSceneObjects(type);
 }
 
-HRESULT initVolume(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor)
+HRESULT initVolume(ViewerContext& ctx, int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physicalSize, bool columnMajor)
 {
-	if ( gRenderer == NULL )
+	if ( !ctx.renderer )
 		return E_FAIL;
 
 	// Setup volume information
-	gRenderer->initVolumeInfo(numFrames, numChannels, dims, physicalSize, columnMajor);
+	ctx.renderer->initVolumeInfo(numFrames, numChannels, dims, physicalSize, columnMajor);
 
 	// Delete old border volumes if they exist
-	gRenderer->removeSceneObjects(GraphicObjectTypes::Border);
+	ctx.renderer->removeSceneObjects(GraphicObjectTypes::Border);
 
-	HRESULT hr = createBorder(physicalSize/physicalSize.maxValue());
+	HRESULT hr = createBorder(ctx, physicalSize/physicalSize.maxValue());
 	if ( FAILED(hr) )
 		return hr;
 
 	// Clear out old texture graphic object nodes
 	for ( int i=GraphicObjectTypes::OriginalVolume; i < GraphicObjectTypes::NumGO; ++i )
-		clearAllTextures((GraphicObjectTypes)i);
+		clearAllTextures(ctx, (GraphicObjectTypes)i);
 
 	return S_OK;
 }
 
-void clearTextureFrame(int frame, GraphicObjectTypes typ)
+void clearTextureFrame(ViewerContext& ctx, int frame, GraphicObjectTypes typ)
 {
-	GraphicObjectNode* node = gRenderer->findSceneObject(typ, frame);
+	if ( !ctx.renderer )
+		return;
+
+	GraphicObjectNode* node = ctx.renderer->findSceneObject(typ, frame);
 	if ( node )
 		delete node;
 }
 
-HRESULT loadTextureFrame(GraphicObjectTypes typ, int frame, unsigned char* image)
+HRESULT loadTextureFrame(ViewerContext& ctx, GraphicObjectTypes typ, int frame, unsigned char* image)
 {
-	if ( gRenderer == NULL )
+	if ( !ctx.renderer )
 		return E_FAIL;
 
-	clearTextureFrame(frame, typ);
+	clearTextureFrame(ctx, frame, typ);
 
-	const VolumeInfo* info = gRenderer->getVolumeInfo();
+	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( info == NULL )
 		return S_FALSE;
 
 	GraphicObjectNode* volumeNode = info->createNode(typ, frame, image);
 
-	gRenderer->attachToRootScene(volumeNode, Renderer::Section::Main, frame);
+	ctx.renderer->attachToRootScene(volumeNode, Renderer::Section::Main, frame);
 
 	return S_OK;
 }
 
-HRESULT loadVolumeTexture(unsigned char* image, GraphicObjectTypes typ)
+HRESULT loadVolumeTexture(ViewerContext& ctx, unsigned char* image, GraphicObjectTypes typ)
 {
-	if (gRenderer == NULL)
+	if ( !ctx.renderer )
 		return E_FAIL;
 
-	clearAllTextures(typ);
+	clearAllTextures(ctx, typ);
 
-	const VolumeInfo* info = gRenderer->getVolumeInfo();
+	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
 
 	int numFrames = info->getFrames();
 	int numChannels = info->getChannels();
@@ -201,24 +210,27 @@ HRESULT loadVolumeTexture(unsigned char* image, GraphicObjectTypes typ)
 		const unsigned char* imFrame = image + i*numChannels*dims.product();
 		GraphicObjectNode* volumeNode = info->createNode(typ, i, imFrame);
 
-		gRenderer->attachToRootScene(volumeNode, Renderer::Section::Main, i);
+		ctx.renderer->attachToRootScene(volumeNode, Renderer::Section::Main, i);
 	}
 
 	return S_OK;
 }
 
-void attachWidget(double* arrowFaces, size_t numArrowFaces, double* arrowVerts, size_t numArrowVerts, double* arrowNorms, size_t numArrowNorms,
+void attachWidget(ViewerContext& ctx, double* arrowFaces, size_t numArrowFaces, double* arrowVerts, size_t numArrowVerts, double* arrowNorms, size_t numArrowNorms,
 	double* sphereFaces, size_t numSphereFaces, double* sphereVerts, size_t numSphereVerts, double* sphereNorms, size_t numSphereNorms)
 {
+	if ( !ctx.renderer )
+		return;
+
 	SceneNode* widgetScene = new SceneNode(GraphicObjectTypes::Group);
-	gRenderer->attachToRootScene(widgetScene, Renderer::Section::Post, 0);
+	ctx.renderer->attachToRootScene(widgetScene, Renderer::Section::Post, 0);
 
-	std::shared_ptr<MeshPrimitive> arrowMeshX = createPolygonMesh(arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(1.0f, 0.2f, 0.2f, 1.0f));
-	std::shared_ptr<MeshPrimitive> arrowMeshY = createPolygonMesh(arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(0.1f, 1.0f, 0.1f, 1.0f));
-	std::shared_ptr<MeshPrimitive> arrowMeshZ = createPolygonMesh(arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(0.4f, 0.4f, 1.0f, 1.0f));
-	std::shared_ptr<MeshPrimitive> sphereMesh = createPolygonMesh(sphereFaces, numSphereFaces, sphereVerts, numSphereVerts, sphereNorms, numSphereNorms, Color(0.9f, 0.9f, 0.9f, 1.0f));
+	std::shared_ptr<MeshPrimitive> arrowMeshX = createPolygonMesh(ctx, arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(1.0f, 0.2f, 0.2f, 1.0f));
+	std::shared_ptr<MeshPrimitive> arrowMeshY = createPolygonMesh(ctx, arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(0.1f, 1.0f, 0.1f, 1.0f));
+	std::shared_ptr<MeshPrimitive> arrowMeshZ = createPolygonMesh(ctx, arrowFaces, numArrowFaces, arrowVerts, numArrowVerts, arrowNorms, numArrowNorms, Color(0.4f, 0.4f, 1.0f, 1.0f));
+	std::shared_ptr<MeshPrimitive> sphereMesh = createPolygonMesh(ctx, sphereFaces, numSphereFaces, sphereVerts, numSphereVerts, sphereNorms, numSphereNorms, Color(0.9f, 0.9f, 0.9f, 1.0f));
 
-	std::shared_ptr<PolygonMaterial> arrowMat = std::make_shared<PolygonMaterial>(gRenderer);
+	std::shared_ptr<PolygonMaterial> arrowMat = std::make_shared<PolygonMaterial>(ctx.renderer.get());
 
 	GraphicObjectNode* arrowXnode = new GraphicObjectNode(0, GraphicObjectTypes::Widget, arrowMeshX, arrowMat);
 	arrowXnode->setLocalToParent(DirectX::XMMatrixRotationY(DirectX::XM_PI / 2.0f));

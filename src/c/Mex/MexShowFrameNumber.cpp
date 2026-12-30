@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexShowFrameNumber::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool frameOn = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageShowFrame(frameOn));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageShowFrame(frameOn));
 }
 
 std::string MexShowFrameNumber::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

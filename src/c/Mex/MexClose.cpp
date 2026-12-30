@@ -1,17 +1,17 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 #include "Threads.h"
 
 #include "Messages/LoadMessages.h"
 
 void MexClose::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	gMsgQueueToDirectX.pushMessage(new MessageClose(), true);
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageClose(), true);
 
 	cleanUp();
 
-	gMsgQueueToMex.clear();
-	gMsgQueueToDirectX.clear();
+	getMexSession().viewer->msgQueueToMex.clear();
+	getMexSession().viewer->msgQueueToDirectX.clear();
 }
 
 std::string MexClose::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

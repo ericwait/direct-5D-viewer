@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
@@ -10,17 +10,17 @@ void MexCaptureWindow::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArra
 {
 	if(nlhs==0)
 	{
-		gMsgQueueToDirectX.pushMessage(new MessageCaptureWindow());
+		getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageCaptureWindow());
 
 		return;
 	}
 	
 	// This is when the caller would like to receive the image in memory instead of the file system
 	MessageCaptureWindow::BMPData outData;
-	gMsgQueueToDirectX.pushMessage(new MessageCaptureWindow(&outData), true);
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageCaptureWindow(&outData), true);
 
 	// TODO: Remove this!
-	gMsgQueueToMex.clearLoadFlag();
+	getMexSession().viewer->msgQueueToMex.clearLoadFlag();
 	
 	const mwSize DIMS[3] = {static_cast<mwSize>(outData.height), static_cast<mwSize>(outData.width), 3};
 

@@ -14,7 +14,7 @@ public:
 	MessageSetDpiScale(int scale) : scale(scale) {}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	int scale;
@@ -27,7 +27,7 @@ public:
 	MessageResetView(){};
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 };
 
 
@@ -37,7 +37,7 @@ public:
 	MessageSetViewOrigin(Vec<float> origin) : origin(origin){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<float> origin;
@@ -50,7 +50,7 @@ public:
 	MessageSetViewRotation(Vec<double> axis, double angle) : axis(axis), angle(angle){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<double> axis;
@@ -64,7 +64,7 @@ public:
 	MessageSetWorldRotation(Vec<double> axis, double angle) : axis(axis), angle(angle){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<double> axis;
@@ -78,10 +78,26 @@ public:
 	MessageSetFrontClipPlane(float clipDistance) : clipDistance(clipDistance){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	float clipDistance;
+};
+
+
+// Ask the windowing layer to resize the client area. D3dLib never touches the
+// window itself: this forwards to ViewerContext::onSetWindowSize.
+class MessageSetWindowSize: public Message
+{
+public:
+	MessageSetWindowSize(int width, int height) : width(width), height(height){}
+
+protected:
+	bool process(ViewerContext& ctx) override;
+
+private:
+	int width;
+	int height;
 };
 
 
@@ -92,7 +108,7 @@ public:
 	MessageShowFrame(bool visible) : visible(visible){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool visible;
@@ -105,7 +121,7 @@ public:
 	MessageShowLabels(bool visible) : visible(visible){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool visible;
@@ -118,7 +134,7 @@ public:
 	MessageShowScale(bool visible) : visible(visible){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool visible;
@@ -132,7 +148,7 @@ public:
 	MessageSetBackgroundColor(Vec<float> color): color(color) {}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<float> color;
@@ -144,7 +160,7 @@ public:
 	MessageSetBorderColor(Vec<float> color): color(color) {}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<float> color;
@@ -157,7 +173,7 @@ public:
 	MessageSetObjectColor(GraphicObjectTypes type, Vec<float> color) : type(type), color(color){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes type;
@@ -172,7 +188,7 @@ public:
 	MessageMoveCamera(Vec<double> delta) : delta(Vec<float>(delta)){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<float> delta;
@@ -188,7 +204,7 @@ public:
 	void setPoly(int index);
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool visible;
@@ -203,7 +219,7 @@ public:
 	MessageShowObjectType(GraphicObjectTypes type, bool visible) : type(type), visible(visible){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes type;
@@ -218,7 +234,7 @@ public:
 	MessageSetPolyWireframe(bool wireframe) : wireframe(wireframe){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool wireframe;
@@ -231,7 +247,7 @@ public:
 	MessageSetPolyLighting(bool lightingOn) : lightingOn(lightingOn){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	bool lightingOn;
@@ -249,7 +265,7 @@ public:
 	void setColor(Vec<float> colorIn, float alphaIn);
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes type;
@@ -269,7 +285,7 @@ public:
 	MessageSetTextureLighting(GraphicObjectTypes type, bool lightingOn) : type(type), lightingOn(lightingOn){};
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes type;
@@ -283,7 +299,7 @@ public:
 	MessageSetTextureAttenuation(GraphicObjectTypes type, bool attenuate) : type(type), attenuate(attenuate){};
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	GraphicObjectTypes type;

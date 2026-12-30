@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexSetFrontClip::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	double clipDistance = mxGetScalar(prhs[0]);
-	gMsgQueueToDirectX.pushMessage(new MessageSetFrontClipPlane((float)clipDistance));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetFrontClipPlane((float)clipDistance));
 }
 
 std::string MexSetFrontClip::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

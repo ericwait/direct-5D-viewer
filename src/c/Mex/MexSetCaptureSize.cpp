@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/AnimMessages.h"
 
@@ -8,7 +8,7 @@ void MexSetCaptureSize::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArr
 	int width = (int)mxGetScalar(prhs[0]);
 	int height = (int)mxGetScalar(prhs[1]);
 
-	gMsgQueueToDirectX.pushMessage(new MessageSetCaptureSize(width, height));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetCaptureSize(width, height));
 }
 
 std::string MexSetCaptureSize::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

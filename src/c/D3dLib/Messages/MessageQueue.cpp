@@ -1,5 +1,5 @@
 #include "Messages/MessageQueue.h"
-#include "Global/ErrorMsg.h"
+#include "Global/Defines.h"
 
 #include "comdef.h"
 
@@ -76,7 +76,7 @@ bool MessageQueue::pushMessage(Message* newMessage, bool forceWait)
 	return true;
 }
 
-bool MessageQueue::processNext()
+bool MessageQueue::processNext(ViewerContext& ctx)
 {
 	Message* nextMessage = NULL;
 	{
@@ -91,7 +91,7 @@ bool MessageQueue::processNext()
 
 	bool success = true;
 	if ( nextMessage )
-		success = nextMessage->process();
+		success = nextMessage->process(ctx);
 
 	SAFE_DELETE(nextMessage);
 

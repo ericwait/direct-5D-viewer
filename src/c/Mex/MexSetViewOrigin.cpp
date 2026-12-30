@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexSetViewOrigin::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	Vec<double> origin((double*)mxGetData(prhs[0]));
-	gMsgQueueToDirectX.pushMessage(new MessageSetViewOrigin(origin));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetViewOrigin(origin));
 }
 
 std::string MexSetViewOrigin::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

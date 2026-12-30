@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Global/Vec.h"
 
@@ -10,7 +10,7 @@ void MexSetViewRotation::execute(int nlhs, mxArray* plhs[], int nrhs, const mxAr
 	Vec<double> axis((double*)mxGetData(prhs[0]));
 	double angle = mxGetScalar(prhs[1]);
 
-	gMsgQueueToDirectX.pushMessage(new MessageSetViewRotation(axis, angle));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetViewRotation(axis, angle));
 }
 
 std::string MexSetViewRotation::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

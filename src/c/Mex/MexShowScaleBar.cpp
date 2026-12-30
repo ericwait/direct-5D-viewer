@@ -1,12 +1,12 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
 void MexShowScaleBar::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
 	bool scaleBarOn = (mxGetScalar(prhs[0]) != 0.0);
-	gMsgQueueToDirectX.pushMessage(new MessageShowScale(scaleBarOn));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageShowScale(scaleBarOn));
 }
 
 std::string MexShowScaleBar::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

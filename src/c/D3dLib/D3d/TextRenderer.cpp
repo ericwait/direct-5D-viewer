@@ -1,7 +1,7 @@
 #include "D3d/TextRenderer.h"
 #include "D3d/SceneNode.h"
 
-#include "Global/Globals.h"
+#include "D3d/Camera.h"
 
 const int TextRenderer::maxQuads = 512;
 
@@ -89,8 +89,12 @@ int TextRenderer::getFontWidth()
 
 void TextRenderer::render()
 {
-	textMesh->updateResources();
-	renderer->renderNode(gCameraText, textNode);
+	// The text camera lives on the renderer's viewer context
+	if ( const Camera* textCamera = renderer->getTextCamera() )
+	{
+		textMesh->updateResources();
+		renderer->renderNode(textCamera, textNode);
+	}
 
 	textMesh->clearQuads();
 }

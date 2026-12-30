@@ -1,7 +1,10 @@
 #include "Messages/ViewMessages.h"
 #include "MessageHelpers.h"
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 #include "D3d/VolumeInfo.h"
 
 #include "D3d/EigenHelpers.h"
@@ -9,166 +12,177 @@
 #include <cmath>
 
 
-bool MessageSetDpiScale::process()
+bool MessageSetDpiScale::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setDpiScale(scale, TargetChains::Screen);
-	gRenderer->forceUpdate();
+	ctx.renderer->setDpiScale(scale, TargetChains::Screen);
+	ctx.renderer->forceUpdate();
 
 	return true;
 }
 
 
 
-bool MessageResetView::process()
+bool MessageResetView::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->resetRootWorldTransform();
-	gCameraDefaultMesh->resetCamera();
+	ctx.renderer->resetRootWorldTransform();
+	ctx.cameraDefaultMesh->resetCamera();
 
 	return true;
 }
 
 
 
-bool MessageSetViewOrigin::process()
+bool MessageSetViewOrigin::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	VolumeInfo* info = gRenderer->getVolumeInfo();
+	VolumeInfo* info = ctx.renderer->getVolumeInfo();
 
 	info->imageToModelSpace(origin.e, 1);
-	gRenderer->setWorldOrigin(origin);
+	ctx.renderer->setWorldOrigin(origin);
 
 	return true;
 }
 
 
 
-bool MessageSetViewRotation::process()
+bool MessageSetViewRotation::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
 	double radians = angle / 180.0 * M_PI;
 
 	Eigen::Affine3f applyRot = RotationTransform(radians, Eigen::Vector3f(axis.e[0], axis.e[1], axis.e[2]));
 
-	DirectX::XMMATRIX dxMat = ConvertMatrix(applyRot * ConvertMatrix(gRenderer->getRootWorldRotation()));
-	gRenderer->setWorldRotation(dxMat);
+	DirectX::XMMATRIX dxMat = ConvertMatrix(applyRot * ConvertMatrix(ctx.renderer->getRootWorldRotation()));
+	ctx.renderer->setWorldRotation(dxMat);
 
 	return true;
 }
 
 
 
-bool MessageSetWorldRotation::process()
+bool MessageSetWorldRotation::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
 	double radians = angle / 180.0 * M_PI;
 
 	Eigen::Affine3f applyRot = RotationTransform(radians, Eigen::Vector3f(axis.e[0], axis.e[1], axis.e[2]));
 
-	DirectX::XMMATRIX dxMat = ConvertMatrix((ConvertMatrix(gRenderer->getRootWorldRotation()) * applyRot).matrix());
-	gRenderer->setWorldRotation(dxMat);
+	DirectX::XMMATRIX dxMat = ConvertMatrix((ConvertMatrix(ctx.renderer->getRootWorldRotation()) * applyRot).matrix());
+	ctx.renderer->setWorldRotation(dxMat);
 
 	return true;
 }
 
 
 
-bool MessageSetFrontClipPlane::process()
+bool MessageSetFrontClipPlane::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->FrontClipPos(clipDistance);
+	ctx.renderer->FrontClipPos(clipDistance);
 
 	return true;
 }
 
 
 
-bool MessageShowFrame::process()
+bool MessageSetWindowSize::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
-		return false;
-
-	gRenderer->setFrameNumOn(visible);
+	// A viewer without a window (headless/offscreen) simply ignores the request
+	if ( ctx.onSetWindowSize )
+		ctx.onSetWindowSize(width, height);
 
 	return true;
 }
 
 
 
-bool MessageShowLabels::process()
+bool MessageShowFrame::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setLabels(visible);
+	ctx.renderer->setFrameNumOn(visible);
 
 	return true;
 }
 
 
 
-bool MessageShowScale::process()
+bool MessageShowLabels::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setscaleBarOn(visible);
+	ctx.renderer->setLabels(visible);
 
 	return true;
 }
 
 
 
-bool MessageSetBackgroundColor::process()
+bool MessageShowScale::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gRenderer->setBackgroundColor(color);
-	return true;
-}
+	ctx.renderer->setscaleBarOn(visible);
 
-bool MessageSetBorderColor::process()
-{
-	if ( !gRenderer )
-		return false;
-
-	gRenderer->setBorderColor(color);
 	return true;
 }
 
 
 
-bool MessageSetObjectColor::process()
+bool MessageSetBackgroundColor::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	setObjectTypeColor(type, color, 1.0f);
+	ctx.renderer->setBackgroundColor(color);
+	return true;
+}
+
+bool MessageSetBorderColor::process(ViewerContext& ctx)
+{
+	if ( !ctx.renderer )
+		return false;
+
+	ctx.renderer->setBorderColor(color);
 	return true;
 }
 
 
 
-bool MessageMoveCamera::process()
+bool MessageSetObjectColor::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	gCameraDefaultMesh->move(delta);
+	setObjectTypeColor(ctx, type, color, 1.0f);
+	return true;
+}
+
+
+
+bool MessageMoveCamera::process(ViewerContext& ctx)
+{
+	if ( !ctx.renderer )
+		return false;
+
+	ctx.cameraDefaultMesh->move(delta);
 
 	return true;
 }
@@ -180,21 +194,21 @@ void MessageShowPolys::setPoly(int index)
 	indices.insert(index);
 }
 
-bool MessageShowPolys::process()
+bool MessageShowPolys::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
 	// Show/hide all polygons if the list is empty
 	if ( indices.empty() )
 	{
-		setObjectTypeVisibility(GraphicObjectTypes::Polygons, visible);
+		setObjectTypeVisibility(ctx, GraphicObjectTypes::Polygons, visible);
 	}
 	else
 	{
 		for ( auto it : indices )
 		{
-			GraphicObjectNode* node = gRenderer->findSceneObject(GraphicObjectTypes::Polygons, it);
+			GraphicObjectNode* node = ctx.renderer->findSceneObject(GraphicObjectTypes::Polygons, it);
 			if ( node )
 				node->setRenderable(visible);
 		}
@@ -205,36 +219,36 @@ bool MessageShowPolys::process()
 
 
 
-bool MessageShowObjectType::process()
+bool MessageShowObjectType::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	setObjectTypeVisibility(type, visible);
+	setObjectTypeVisibility(ctx, type, visible);
 
 	return true;
 }
 
 
 
-bool MessageSetPolyWireframe::process()
+bool MessageSetPolyWireframe::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	setObjectWireframe(GraphicObjectTypes::Polygons, wireframe);
+	setObjectWireframe(ctx, GraphicObjectTypes::Polygons, wireframe);
 
 	return true;
 }
 
 
 
-bool MessageSetPolyLighting::process()
+bool MessageSetPolyLighting::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	setObjectLighting(GraphicObjectTypes::Polygons, lightingOn);
+	setObjectLighting(ctx, GraphicObjectTypes::Polygons, lightingOn);
 
 	return true;
 }
@@ -257,12 +271,12 @@ void MessageUpdateTransferFcn::setColor(Vec<float> colorIn, float alphaIn)
 	alpha = alphaIn;
 }
 
-bool MessageUpdateTransferFcn::process()
+bool MessageUpdateTransferFcn::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	VolumeInfo* info = gRenderer->getVolumeInfo();
+	VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 		return false;
 
@@ -279,12 +293,12 @@ bool MessageUpdateTransferFcn::process()
 
 
 
-bool MessageSetTextureLighting::process()
+bool MessageSetTextureLighting::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	VolumeInfo* info = gRenderer->getVolumeInfo();
+	VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 		return false;
 
@@ -299,12 +313,12 @@ bool MessageSetTextureLighting::process()
 
 
 
-bool MessageSetTextureAttenuation::process()
+bool MessageSetTextureAttenuation::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	VolumeInfo* info = gRenderer->getVolumeInfo();
+	VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 		return false;
 

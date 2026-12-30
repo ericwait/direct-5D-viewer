@@ -1,9 +1,9 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 void MexPoll::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-	std::vector<RtnMessage> curMsgs = gMsgQueueToMex.flushQueue();
+	std::vector<RtnMessage> curMsgs = getMexSession().viewer->msgQueueToMex.flushQueue();
 
 	const char* fields[] = {"command", "message", "val", "array"};
 	plhs[0] = mxCreateStructMatrix(curMsgs.size(), 1, 4, fields);

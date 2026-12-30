@@ -8,8 +8,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/MeshPrimitive.h"
-#include "Global/Globals.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
 #include "Global/ErrorMsg.h"
+
+#undef max
+#undef min
 
 #include <limits>
 
@@ -100,11 +104,11 @@ void MeshPrimitive::initializeResources(UINT vertAccessFlags, UINT indexAccessFl
 	HRESULT hr = renderer->createVertexBuffer(vertAccessFlags, vertUsage, bufferSize, initData, &vertexBuffer);
 	delete[] static_cast<uint8_t*>(initData);
 	if (FAILED(hr))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(renderer->getContext(), hr);
 
 	hr = renderer->createIndexBuffer(indexAccessFlags, indexUsage, faces, &indexBuffer);
 	if (FAILED(hr))
-		sendHrErrMessage(hr);
+		sendHrErrMessage(renderer->getContext(), hr);
 }
 
 void MeshPrimitive::updateCenterOfMass()
@@ -290,19 +294,19 @@ bool TextQuads::addQuad(const Vec<float> pos[4], const Vec<float> uv[4], const C
 
 void TextQuads::updateResources()
 {
-	if ( numFaces == 0 )
+	if ( numFaces == 0 || renderer == NULL )
 		return;
 
 
 	D3D11_MAPPED_SUBRESOURCE res;
-	gRenderer->lockBuffer(vertexBuffer, D3D11_MAP_WRITE_DISCARD, res);
+	renderer->lockBuffer(vertexBuffer, D3D11_MAP_WRITE_DISCARD, res);
 
 	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::Position, numVerts, (float*)vertices.data());
 	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::TextureUV, numVerts, (float*)texUVs.data());
 	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::Color, numVerts, (float*)colors.data());
 	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::ColorBack, numVerts, (float*)backColors.data());
 
-	gRenderer->releaseBuffer(vertexBuffer);
+	renderer->releaseBuffer(vertexBuffer);
 }
 
 

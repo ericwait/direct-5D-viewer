@@ -15,8 +15,8 @@
 
 #include <cmath>
 
-// Cameras are pure math (DirectXMath + Eigen): no device, window, or the global
-// camera pointers are involved.
+// Cameras are pure math (DirectXMath + Eigen): no device, window, or viewer
+// context is involved.
 
 namespace
 {

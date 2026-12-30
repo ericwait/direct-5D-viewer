@@ -4,7 +4,10 @@
 
 #include "D3d/VolumeInfo.h"
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
+#include "Global/Defines.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 #include "Global/ErrorMsg.h"
 
 
@@ -12,17 +15,17 @@ MessageInitVolume::MessageInitVolume(int numFrames, int numChannels, Vec<size_t>
 	: numFrames(numFrames), numChannels(numChannels), dims(dims), physicalSize(physSize), columnMajor(columnMajor)
 {}
 
-bool MessageInitVolume::process()
+bool MessageInitVolume::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	MessageLoadPolys::clearRootNodes();
+	ctx.polygonRootNodes.clear();
 
-	HRESULT hr = initVolume(numFrames, numChannels, dims, physicalSize, columnMajor);
+	HRESULT hr = initVolume(ctx, numFrames, numChannels, dims, physicalSize, columnMajor);
 	if ( FAILED(hr) )
 	{
-		sendHrErrMessage(hr);
+		sendHrErrMessage(ctx, hr);
 		return false;
 	}
 
@@ -35,22 +38,22 @@ MessageLoadTextureFrame::MessageLoadTextureFrame(GraphicObjectTypes type, int fr
 	: textureType(type), frame(frame), imageData(data)
 {}
 
-bool MessageLoadTextureFrame::process()
+bool MessageLoadTextureFrame::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	const VolumeInfo* info = gRenderer->getVolumeInfo();
+	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 	{
-		sendErrMessage("Must initialize volume first with InitVolume!");
+		sendErrMessage(ctx, "Must initialize volume first with InitVolume!");
 		return false;
 	}
 
-	HRESULT hr = loadTextureFrame(textureType, frame, imageData);
+	HRESULT hr = loadTextureFrame(ctx, textureType, frame, imageData);
 	if ( FAILED(hr) )
 	{
-		sendHrErrMessage(hr);
+		sendHrErrMessage(ctx, hr);
 		return false;
 	}
 
@@ -65,12 +68,12 @@ MessageClearTextureFrame::MessageClearTextureFrame(GraphicObjectTypes type, int 
 	: textureType(type), frame(frame)
 {}
 
-bool MessageClearTextureFrame::process()
+bool MessageClearTextureFrame::process(ViewerContext& ctx)
 {
-	if(!gRenderer)
+	if(!ctx.renderer)
 		return false;
 
-	clearTextureFrame(frame, textureType);
+	clearTextureFrame(ctx, frame, textureType);
 	return true;
 }
 
@@ -81,12 +84,12 @@ MessageClearAllTexture::MessageClearAllTexture(GraphicObjectTypes inType)
 {}
 
 
-bool MessageClearAllTexture::process()
+bool MessageClearAllTexture::process(ViewerContext& ctx)
 {
-	if(!gRenderer)
+	if(!ctx.renderer)
 		return false;
 
-	clearAllTextures(textureType);
+	clearAllTextures(ctx, textureType);
 	return true;
 }
 
@@ -97,34 +100,32 @@ MessageLoadTexture::MessageLoadTexture(GraphicObjectTypes inType, unsigned char*
 	: textureType(inType), imageData(inData)
 {}
 
-bool MessageLoadTexture::process()
+bool MessageLoadTexture::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	const VolumeInfo* info = gRenderer->getVolumeInfo();
+	const VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 	{
-		sendErrMessage("Must initialize volume first with InitVolume!");
+		sendErrMessage(ctx, "Must initialize volume first with InitVolume!");
 		return false;
 	}
 
-	HRESULT hr = loadVolumeTexture(imageData, textureType);
+	HRESULT hr = loadVolumeTexture(ctx, imageData, textureType);
 	if ( FAILED(hr) )
 	{
-		sendHrErrMessage(hr);
+		sendHrErrMessage(ctx, hr);
 		return false;
 	}
 
 	// Reset visibility for all volume types (assumes they are at the end of the list
 	for ( int i=GraphicObjectTypes::OriginalVolume; i < GraphicObjectTypes::NumGO; ++i )
-		setObjectTypeVisibility((GraphicObjectTypes)i, (i == textureType));
+		setObjectTypeVisibility(ctx, (GraphicObjectTypes)i, (i == textureType));
 
 	return true;
 }
 
-
-std::vector<SceneNode*> MessageLoadPolys::rootNodes;
 
 MessageLoadPolys::MessageLoadPolys(size_t numPolys)
 {
@@ -144,17 +145,12 @@ void MessageLoadPolys::addPoly(QueuePolygon* newPolygon)
 	polygons.push_back(newPolygon);
 }
 
-void MessageLoadPolys::clearRootNodes()
+bool MessageLoadPolys::process(ViewerContext& ctx)
 {
-	rootNodes.clear();
-}
-
-bool MessageLoadPolys::process()
-{
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return false;
 
-	VolumeInfo* info = gRenderer->getVolumeInfo();
+	VolumeInfo* info = ctx.renderer->getVolumeInfo();
 	if ( !info )
 		return false;
 
@@ -169,34 +165,35 @@ bool MessageLoadPolys::process()
 		{
 			char buff[128];
 			sprintf(buff, "Cannot add a polygon to a negative frame! Polygon:%d, Frame:%d", index, frame);
-			sendErrMessage(buff);
+			sendErrMessage(ctx, buff);
 
 			return false;
 		}
 
-		GraphicObjectNode* oldNode = gRenderer->findSceneObject(GraphicObjectTypes::Polygons, index);
+		GraphicObjectNode* oldNode = ctx.renderer->findSceneObject(GraphicObjectTypes::Polygons, index);
 		if ( oldNode )
 		{
 			char buff[128];
 			sprintf(buff, "Polygon index already exists! Polygon:%d", index);
-			sendErrMessage(buff);
+			sendErrMessage(ctx, buff);
 
 			return false;
 		}
 
-		// TODO: Get rid of the hullRoot globals
+		// Per-frame polygon parents live on the viewer context (one set per viewer)
+		std::vector<SceneNode*>& rootNodes = ctx.polygonRootNodes;
 		if ( rootNodes.empty() )
 		{
-			rootNodes.resize(gRenderer->getNumberOfFrames());
-			for ( int i = 0; i < gRenderer->getNumberOfFrames(); ++i )
+			rootNodes.resize(ctx.renderer->getNumberOfFrames());
+			for ( int i = 0; i < ctx.renderer->getNumberOfFrames(); ++i )
 				rootNodes[i] = NULL;
 		}
 
-		if ( frame >= gRenderer->getNumberOfFrames() )
+		if ( frame >= ctx.renderer->getNumberOfFrames() )
 		{
 			char buff[128];
-			sprintf(buff, "Polygon frame: %d is greater than movie frames: %d!", frame, gRenderer->getNumberOfFrames());
-			sendErrMessage(buff);
+			sprintf(buff, "Polygon frame: %d is greater than movie frames: %d!", frame, ctx.renderer->getNumberOfFrames());
+			sendErrMessage(ctx, buff);
 
 			return false;
 		}
@@ -205,7 +202,7 @@ bool MessageLoadPolys::process()
 		if ( frameNode == NULL )
 		{
 			frameNode = new SceneNode(GraphicObjectTypes::Group);
-			gRenderer->attachToRootScene(frameNode, Renderer::Section::Main, frame);
+			ctx.renderer->attachToRootScene(frameNode, Renderer::Section::Main, frame);
 			rootNodes[frame] = frameNode;
 		}
 
@@ -215,8 +212,8 @@ bool MessageLoadPolys::process()
 		// TODO: Can we build this into the local to parent without screwing up normals?
 		info->imageToModelSpace(poly->getvertData(), poly->getNumVerts());
 
-		std::shared_ptr<MeshPrimitive> polyMesh = createPolygonMesh(poly->getfaceData(), poly->getNumFaces(), poly->getvertData(), poly->getNumVerts(), poly->getnormData(), poly->getNumNormals(), polyColor);
-		std::shared_ptr<PolygonMaterial> polyMat = std::make_shared<PolygonMaterial>(gRenderer);
+		std::shared_ptr<MeshPrimitive> polyMesh = createPolygonMesh(ctx, poly->getfaceData(), poly->getNumFaces(), poly->getvertData(), poly->getNumVerts(), poly->getnormData(), poly->getNumNormals(), polyColor);
+		std::shared_ptr<PolygonMaterial> polyMat = std::make_shared<PolygonMaterial>(ctx.renderer.get());
 
 		GraphicObjectNode* polyNode = new GraphicObjectNode(index, GraphicObjectTypes::Polygons, polyMesh, polyMat);
 		polyNode->setLabel(poly->getLabel());
@@ -230,12 +227,12 @@ bool MessageLoadPolys::process()
 
 
 
-bool MessageDeletePoly::process()
+bool MessageDeletePoly::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return true;
 
-	GraphicObjectNode* removeNode = gRenderer->findSceneObject(GraphicObjectTypes::Polygons, index);
+	GraphicObjectNode* removeNode = ctx.renderer->findSceneObject(GraphicObjectTypes::Polygons, index);
 	if ( !removeNode )
 		return true;
 
@@ -247,13 +244,13 @@ bool MessageDeletePoly::process()
 
 
 
-bool MessageDeleteAllPolys::process()
+bool MessageDeleteAllPolys::process(ViewerContext& ctx)
 {
-	if ( !gRenderer )
+	if ( !ctx.renderer )
 		return true;
 
-	gRenderer->removeSceneObjects(GraphicObjectTypes::Polygons);
-	MessageLoadPolys::clearRootNodes();
+	ctx.renderer->removeSceneObjects(GraphicObjectTypes::Polygons);
+	ctx.polygonRootNodes.clear();
 
 	return true;
 }

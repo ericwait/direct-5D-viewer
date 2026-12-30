@@ -30,6 +30,7 @@ set(MexLib_SOURCES
     ${Mex_DIR}/MexSetViewOrigin.cpp
     ${Mex_DIR}/MexSetViewRotation.cpp
     ${Mex_DIR}/MexSetWindowSize.cpp
+    ${Mex_DIR}/MexSession.cpp
     ${Mex_DIR}/MexSetWorldRotation.cpp
     ${Mex_DIR}/MexShowAllPolygons.cpp
     ${Mex_DIR}/MexShowFrameNumber.cpp
@@ -53,8 +54,7 @@ set(MexLib_SOURCES
 set(Window_SOURCES
     ${D3dWindow_DIR}/Initialization.cpp
     ${D3dWindow_DIR}/MessageProcessor.cpp
-    ${D3dWindow_DIR}/ModuleInfo.cpp
-    ${D3dWindow_DIR}/WindowMessages.cpp
+    ${Mex_DIR}/ModuleInfo.cpp
 )
 
 add_library(D3dMexLib SHARED ${MexLib_SOURCES} ${Window_SOURCES})

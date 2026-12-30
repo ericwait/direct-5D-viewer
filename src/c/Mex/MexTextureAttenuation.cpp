@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -8,7 +8,7 @@ void MexTextureAttenuation::execute(int nlhs, mxArray* plhs[], int nrhs, const m
 	bool attenuateOn = (mxGetScalar(prhs[0]) != 0.0);
 
 	for ( int i=GraphicObjectTypes::OriginalVolume; i < GraphicObjectTypes::NumGO; ++i )
-		gMsgQueueToDirectX.pushMessage(new MessageSetTextureAttenuation((GraphicObjectTypes)i, attenuateOn));
+		getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageSetTextureAttenuation((GraphicObjectTypes)i, attenuateOn));
 }
 
 std::string MexTextureAttenuation::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

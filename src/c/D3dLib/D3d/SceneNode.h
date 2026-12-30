@@ -161,7 +161,8 @@ private:
 class RootSceneNode : public SceneNode
 {
 public:
-	RootSceneNode();
+	// ctx (optional, non-owning) receives error messages raised by the scene root
+	explicit RootSceneNode(ViewerContext* ctx = nullptr);
 	virtual ~RootSceneNode();
 
 	virtual void attachToParentNode(SceneNode* parent){}
@@ -193,6 +194,8 @@ protected:
 	virtual NodeRegistry* getRegistry(){return registry;}
 
 private:
+	ViewerContext* context;
+
 	Vec<float> origin;
 	DirectX::XMMATRIX rootRotationMatrix;
 

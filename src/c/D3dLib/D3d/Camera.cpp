@@ -8,7 +8,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/Camera.h"
-#include "Global/Globals.h"
+#include "Global/Defines.h"
 
 const float Camera::fovY = DirectX::XM_PI / 4.0f;
 const float Camera::farPlane = 25.0f;

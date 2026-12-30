@@ -1,14 +1,14 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/RenderMessages.h"
 
 void MexUpdateRender::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const
 {
-    if(gMsgQueueToMex.hasError())
+    if(getMexSession().viewer->msgQueueToMex.hasError())
         return;
 
-    gMsgQueueToDirectX.pushMessage(new MessageUpdateRender());
+    getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageUpdateRender());
 }
 
 std::string MexUpdateRender::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

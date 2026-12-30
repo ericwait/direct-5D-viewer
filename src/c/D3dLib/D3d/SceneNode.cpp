@@ -8,7 +8,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "D3d/SceneNode.h"
-#include "Global/Globals.h"
+#include "Global/Defines.h"
 #include "Global/ErrorMsg.h"
 
 #undef max
@@ -386,8 +386,8 @@ bool RenderFilter::checkChildren(SceneNode* node, GraphicObjectTypes filter)
 
 
 
-RootSceneNode::RootSceneNode()
-	: SceneNode(GraphicObjectTypes::Group)
+RootSceneNode::RootSceneNode(ViewerContext* ctx)
+	: SceneNode(GraphicObjectTypes::Group), context(ctx)
 {
 	for (int i=0; i<Renderer::Section::SectionEnd; ++i)
 	{
@@ -529,7 +529,7 @@ DirectX::XMMATRIX RootSceneNode::getWorldRotation()
 
 bool RootSceneNode::addChildNode(SceneNode* child)
 {
-	sendErrMessage("You cannot attach to a root node using this method!");
+	sendErrMessage(context, "You cannot attach to a root node using this method!");
 	return false;
 }
 

@@ -1,5 +1,5 @@
 #include "MexCommand.h"
-#include "Global/Globals.h"
+#include "MexSession.h"
 
 #include "Messages/ViewMessages.h"
 
@@ -7,7 +7,7 @@ void MexMoveCamera::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArray* 
 {
 	double* deltas = (double*)mxGetData(prhs[0]);
 
-	gMsgQueueToDirectX.pushMessage(new MessageMoveCamera(deltas));
+	getMexSession().viewer->msgQueueToDirectX.pushMessage(new MessageMoveCamera(deltas));
 }
 
 std::string MexMoveCamera::check(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) const

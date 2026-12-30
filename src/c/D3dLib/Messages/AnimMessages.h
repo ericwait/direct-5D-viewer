@@ -2,7 +2,7 @@
 #include "Messages/Message.h"
 #include "Messages/RenderMessages.h"
 
-#include "Global/Globals.h"
+#include "Global/ViewerContext.h"
 
 #include <string>
 
@@ -14,9 +14,12 @@ public:
 	MessageTakeControl(){}
 
 protected:
-	virtual bool process()
+	bool process(ViewerContext& ctx) override
 	{
-		gRenderer->setRendering(false);
+		if ( !ctx.renderer )
+			return false;
+
+		ctx.renderer->setRendering(false);
 		return true;
 	}
 };
@@ -28,10 +31,13 @@ public:
 	MessageReleaseControl(){}
 
 protected:
-	virtual bool process()
+	bool process(ViewerContext& ctx) override
 	{
-		gRenderer->setRendering(true);
-		gRenderer->forceUpdate();
+		if ( !ctx.renderer )
+			return false;
+
+		ctx.renderer->setRendering(true);
+		ctx.renderer->forceUpdate();
 
 		return true;
 	}
@@ -45,9 +51,9 @@ public:
 	MessageSetPlayMovie(bool playing) : playing(playing){}
 
 protected:
-	virtual bool process()
+	bool process(ViewerContext& ctx) override
 	{
-		gPlay = playing;
+		ctx.play = playing;
 		return true;
 	}
 
@@ -62,9 +68,9 @@ public:
 	MessageSetSpinning(bool spinning) : spinning(spinning){}
 
 protected:
-	virtual bool process()
+	bool process(ViewerContext& ctx) override
 	{
-		gRotate = spinning;
+		ctx.rotate = spinning;
 		return true;
 	}
 
@@ -79,7 +85,7 @@ public:
 	MessageSetMovieFrame(int frame) : frame(frame){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	int frame;
@@ -95,7 +101,7 @@ public:
 	{}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	std::string path;
@@ -109,7 +115,7 @@ public:
 	MessageSetCaptureSize(int width, int height) : captureSize(width,height,1){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	Vec<int> captureSize;
@@ -130,7 +136,7 @@ public:
 	MessageCaptureWindow(BMPData* outData = NULL) : outData(outData){}
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 
 private:
 	BMPData* outData;
@@ -143,5 +149,5 @@ public:
 	MessageCaptureSpinMovie(){};
 
 protected:
-	virtual bool process();
+	bool process(ViewerContext& ctx) override;
 };
