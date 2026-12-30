@@ -14,37 +14,33 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "Color.h"
-#include "Vec.h"
-#include "Renderer.h"
-#include "Camera.h"
-#include "SceneNode.h"
+#include "Global/Color.h"
+#include "Global/Vec.h"
+#include "D3d/Renderer.h"
+#include "D3d/Camera.h"
+#include "D3d/SceneNode.h"
 
-#include "Defines.h"
-#include "MessageQueue.h"
-#include "ReturnQueue.h"
+#include "Global/Defines.h"
+#include "Messages/MessageQueue.h"
+#include "Messages/ReturnQueue.h"
 
 #include <atomic>
-#include "windows.h"
+#include <Windows.h>
 
 #undef max
 #undef min
 
 //Implemented in lever-3d_mex.cpp
 extern HANDLE gTermEvent;
-extern HWND gWindowHandle;
-extern HFONT gFont;
 extern std::atomic<bool> gRendererInit;
 
-//Implemented in Initialization.cpp
-extern unsigned int gWindowWidth;
-extern unsigned int gWindowHeight;
+//Implemented in Renderer.cpp
 extern Renderer* gRenderer;
 extern Camera* gCameraDefaultMesh;
 extern OrthoCamera* gCameraWidget;
 extern TextCamera* gCameraText;
 
-//Implemented in MessageProcessor.cpp
+//Implemented in Renderer.cpp
 extern bool gUpdateShaders;
 extern bool gPlay;
 extern bool gRotate;

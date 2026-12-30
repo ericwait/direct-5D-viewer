@@ -1,7 +1,7 @@
 #include "MexCommand.h"
-#include "Globals.h"
+#include "Global/Globals.h"
 
-#include "AnimMessages.h"
+#include "Messages/AnimMessages.h"
 
 #include <chrono>
 #include <thread>
@@ -22,7 +22,7 @@ void MexCaptureWindow::execute(int nlhs, mxArray* plhs[], int nrhs, const mxArra
 	// TODO: Remove this!
 	gMsgQueueToMex.clearLoadFlag();
 	
-	const mwSize DIMS[3] = {outData.height, outData.width, 3};
+	const mwSize DIMS[3] = {static_cast<mwSize>(outData.height), static_cast<mwSize>(outData.width), 3};
 
 	plhs[0] = mxCreateNumericArray(3, DIMS, mxUINT8_CLASS, mxREAL);
 	unsigned char* outIm = (unsigned char*)mxGetData(plhs[0]);

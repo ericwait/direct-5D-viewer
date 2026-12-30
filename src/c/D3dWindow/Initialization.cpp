@@ -13,24 +13,20 @@
 //LEVer in file "gnu gpl v3.txt".  If not, see  <http://www.gnu.org/licenses/>.
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "Globals.h"
+#include "Global/Globals.h"
+#include "D3d/Renderer.h"
+#include "D3d/SceneNode.h"
+
 #include "Initialization.h"
 #include "MessageProcessor.h"
-#include "Renderer.h"
-#include "SceneNode.h"
+
+#include "D3d/RenderInit.h"
 
 HWND gWindowHandle = NULL;
 const TCHAR szWndClassName[] = TEXT("LEVER 3-D");
 
-unsigned int gWindowHeight = 720;
-unsigned int gWindowWidth = 1280;
-
-HFONT gFont = NULL;
-Renderer* gRenderer = NULL;
-
-Camera* gCameraDefaultMesh = NULL;
-OrthoCamera* gCameraWidget = NULL;
-TextCamera* gCameraText = NULL;
+const unsigned int initWindowHeight = 720;
+const unsigned int initWindowWidth = 1280;
 
 std::vector<Vec<unsigned int>> gFacesDebug;
 std::vector<Vec<float>> gVertsDebug;
@@ -68,7 +64,7 @@ HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow)
 	}
 
 	// Create window
-	RECT rc = { 0, 0, static_cast<LONG>(gWindowWidth), static_cast<LONG>(gWindowHeight) };
+	RECT rc = { 0, 0, initWindowWidth, initWindowHeight};
 	AdjustWindowRect( &rc, WS_OVERLAPPEDWINDOW, FALSE );
 	gWindowHandle = CreateWindow(szWndClassName, "LEVer 3D viewer", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left,
 		rc.bottom - rc.top,NULL,NULL,hInstance,NULL);
@@ -89,47 +85,12 @@ HRESULT registerWindowClass(HINSTANCE hInstance, int nCmdShow)
 	return S_OK;
 }
 
-HRESULT createRenderResources(std::string rootDir, Vec<int> viewportSize)
-{
-	Vec<float> eye = Vec<float>(0.0f,0.0f,-3.0f);
-	Vec<float> look = Vec<float>(0.0f,0.0f,0.0f);
-	Vec<float> up = Vec<float>(0.0f,1.0f,0.0);
-	
-	gRenderer = new Renderer();//delete on message loop exit
-	HRESULT hr = gRenderer->init(rootDir, viewportSize);
-
-	if (FAILED(hr))
-		return hr;
-
-	gCameraDefaultMesh = new Camera(eye,look,up,viewportSize);//delete on message loop exit
-	gCameraWidget = new OrthoCamera(eye,look,up,viewportSize);//delete on message loop exit
-	gCameraText = new TextCamera(eye,look,up,viewportSize);
-
-	return S_OK;
-}
-
 HRESULT windowInit(HINSTANCE hInstance,int nCmdShow,std::string rootDir)
 {
 	HRESULT hr = registerWindowClass(hInstance,nCmdShow);
 	if ( FAILED(hr) )
 		return hr;
 
-	gFont = CreateFont(18,//Height
-		0,          //Width
-		0,          //Escapement
-		0,          //Orientation
-		FW_NORMAL,  //Weight
-		false,      //Italic
-		false,      //Underline
-		false,      //Strikeout
-		DEFAULT_CHARSET,//Charset 
-		OUT_DEFAULT_PRECIS,  //Output Precision
-		CLIP_DEFAULT_PRECIS, //Clipping Precision
-		DEFAULT_QUALITY,     //Quality
-		DEFAULT_PITCH|FF_DONTCARE, //Pitch and Family
-		"Arial");
-
-
-	Vec<int> viewportSize(gWindowWidth,gWindowHeight,1);
-	return createRenderResources(rootDir, viewportSize);
+	Vec<int> viewportSize(initWindowWidth,initWindowHeight,1);
+	return createRenderResources(rootDir, viewportSize, gWindowHandle);
 }

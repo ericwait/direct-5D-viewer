@@ -15,23 +15,17 @@
 
 #include "MessageProcessor.h"
 #include "Initialization.h"
-#include "Globals.h"
-#include "ErrorMsg.h"
+#include "Global/Globals.h"
+#include "Global/ErrorMsg.h"
 #include "ModuleInfo.h"
-#include "WidgetData.h"
-#include "LoadData.h"
-#include "LoadMessages.h"
-#include "MessageHelpers.h"
+#include "Global/WidgetData.h"
+#include "Messages/LoadData.h"
+#include "Messages/LoadMessages.h"
+#include "Messages/MessageHelpers.h"
 
 #include <chrono>
 #include <thread>
 
-bool gUpdateShaders = true;
-bool gPlay = false;
-bool gRotate = false;
-bool gCapture = false;
-
-float gFramesPerSec = 5;
 float numAngles = 720.0f;
 
 const DirectX::XMMATRIX ROT_X = DirectX::XMMatrixRotationY(-1.0f/(numAngles)*DirectX::XM_2PI);
@@ -101,9 +95,6 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 		}
 
 		viewSize = Vec<int>(LOWORD(lParam), HIWORD(lParam), 1);
-
-		gWindowWidth = viewSize.x;
-		gWindowHeight = viewSize.y;
 		if(gRenderer != NULL)
 		{
 			gRenderer->resizeViewPort(viewSize);
@@ -143,15 +134,16 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 		if(leftButtonDown)
 		{
 			DirectX::XMMATRIX rotX,rotY;
+			const Vec<int>& viewSize = gRenderer->viewPortSize(TargetChains::Screen);
 			if(shiftDown)
 				rotX = DirectX::XMMatrixIdentity();
 			else
-				rotX = DirectX::XMMatrixRotationY(((float)(iMouseX - previousMouseX) / gWindowWidth)*DirectX::XM_2PI*alpha);
+				rotX = DirectX::XMMatrixRotationY(((float)(iMouseX - previousMouseX) / viewSize.x)*DirectX::XM_2PI*alpha);
 
 			if(ctrlDown)
 				rotY = DirectX::XMMatrixIdentity();
 			else
-				rotY = DirectX::XMMatrixRotationX((-(float)(iMouseY - previousMouseY) / gWindowHeight)*DirectX::XM_2PI*alpha);
+				rotY = DirectX::XMMatrixRotationX((-(float)(iMouseY - previousMouseY) / viewSize.y)*DirectX::XM_2PI*alpha);
 
 			gRenderer->setWorldRotation(previousWorldRotation*rotX*rotY);
 			gRenderer->forceUpdate();
@@ -661,12 +653,6 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 		SAFE_DELETE(gCameraDefaultMesh);
 		SAFE_DELETE(gCameraWidget);
 		SAFE_DELETE(gCameraText);
-
-		if (gFont != NULL)
-		{
-			DeleteObject(gFont);
-			gFont = NULL;
-		}
 
 		DestroyWindow(gWindowHandle);
 		gWindowHandle = NULL;

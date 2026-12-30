@@ -14,9 +14,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "windows.h"
+#include <Windows.h>
 
-#include <string>
-
-HRESULT windowInit(HINSTANCE hInstance,int nCmdShow,std::string rootDir);
-extern const TCHAR szWndClassName[];
+DWORD WINAPI messageLoop(LPVOID lpParam);
+LRESULT CALLBACK wndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
+HRESULT checkMessage();
+void ClientResize(HWND hWnd, int nWidth, int nHeight);

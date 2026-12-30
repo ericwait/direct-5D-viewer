@@ -1,9 +1,8 @@
-#include "RenderTarget.h"
+#include "D3d/RenderTarget.h"
 
 
 const DXGI_FORMAT SwapChainTarget::format = DXGI_FORMAT_B8G8R8A8_UNORM;
-const UINT SwapChainTarget::chainFlags = DXGI_SWAP_CHAIN_FLAG_GDI_COMPATIBLE
-										| DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+const UINT SwapChainTarget::chainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
 
 SwapChainTarget::SwapChainTarget(Renderer* rendererIn, HWND hWnd, size_t width, size_t height)
@@ -22,13 +21,6 @@ void SwapChainTarget::initRenderTarget()
 	if( FAILED(hr) )
 		throw std::runtime_error("Unable to get swap-chain back buffer!");
 
-	hr = backBuffer->QueryInterface(__uuidof(IDXGISurface1), (LPVOID*)&backBufferSurface);
-	if( FAILED(hr) )
-	{
-		SAFE_RELEASE(backBuffer);
-		throw std::runtime_error("Could not create GDI compatible backbuffer resource!");
-	}
-
 	// Create a render target view using the swapchain's back buffer
 	renderTarget = renderer->createRenderTargetView(backBuffer);
 
@@ -45,25 +37,11 @@ void SwapChainTarget::resizeTarget(size_t width, size_t height)
 
 	// Release all direct and indirect references to backbuffers
 	SAFE_RELEASE(renderTarget);
-	SAFE_RELEASE(backBufferSurface);
 
 	swapChain->ResizeBuffers(2, dims.x, dims.y, format, chainFlags);
 
 	// Reinitialize render target view and backbuffer surface
 	initRenderTarget();
-}
-
-HDC SwapChainTarget::getDC() const
-{
-	HDC hdc;
-	backBufferSurface->GetDC(FALSE, &hdc);
-
-	return hdc;
-}
-
-void SwapChainTarget::releaseDC() const
-{
-	backBufferSurface->ReleaseDC(NULL);
 }
 
 void SwapChainTarget::present(UINT syncInterval, UINT flags) const
@@ -74,7 +52,6 @@ void SwapChainTarget::present(UINT syncInterval, UINT flags) const
 SwapChainTarget::~SwapChainTarget()
 {
 	SAFE_RELEASE(renderTarget);
-	SAFE_RELEASE(backBufferSurface);
 	SAFE_RELEASE(swapChain);
 }
 

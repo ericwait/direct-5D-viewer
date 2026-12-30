@@ -23,10 +23,15 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 # Define build configurations
 set(CMAKE_CONFIGURATION_TYPES "Debug;Release" CACHE STRING "" FORCE)
 
-set(D3d_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/D3d)
-set(Global_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Global)
-set(Messages_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Messages)
-set(Shaders_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Shaders)
+# set(D3d_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/D3d)
+# set(Global_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Global)
+# set(Messages_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Messages)
+# set(Shaders_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib/Shaders)
+set(D3dLib_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dLib)
+set(D3dWindow_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/D3dWindow)
+set(Thirdparty_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/c/Thirdparty)
+# Shader sources are copied next to the Mex/Standalone binaries by their post-build steps
+set(Shaders_DIR ${D3dLib_DIR}/Shaders)
 
 add_subdirectory(src/c/D3dLib)
 add_subdirectory(src/c/Standalone)

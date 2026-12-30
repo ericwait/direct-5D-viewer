@@ -13,30 +13,49 @@
 //LEVer in file "gnu gpl v3.txt".  If not, see  <http://www.gnu.org/licenses/>.
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "Renderer.h"
-#include "MeshPrimitive.h"
-#include "Material.h"
-#include "MaterialParams.h"
-#include "Camera.h"
-#include "Timer.h"
-#include "RenderTarget.h"
-#include "DepthTarget.h"
-#include "VolumeInfo.h"
-#include "TextRenderer.h"
+#include "D3d/Renderer.h"
+#include "D3d/MeshPrimitive.h"
+#include "D3d/Material.h"
+#include "D3d/MaterialParams.h"
+#include "D3d/Camera.h"
+#include "D3d/Timer.h"
+#include "D3d/RenderTarget.h"
+#include "D3d/DepthTarget.h"
+#include "D3d/VolumeInfo.h"
+#include "D3d/TextRenderer.h"
 
-#include "Defines.h"
-#include "Globals.h"
+#include "Global/Defines.h"
+#include "Global/Globals.h"
 
-#include "ErrorMsg.h"
+#include "Global/ErrorMsg.h"
 
 #include <d3dcompiler.h>
 #include <Windows.h>
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "stb_image_write.h"
 
 #include <set>
 #include <map>
 #include <regex>
 #include <string>
 #include <fstream>
+
+// Render-related globals
+Renderer* gRenderer = NULL;
+
+Camera* gCameraDefaultMesh = NULL;
+OrthoCamera* gCameraWidget = NULL;
+TextCamera* gCameraText = NULL;
+
+// TODO: Try to get rid of all these globals!
+bool gUpdateShaders = true;
+bool gPlay = false;
+bool gRotate = false;
+bool gCapture = false;
+
+float gFramesPerSec = 5;
+
 
 const std::string SHADER_DIR = "Shaders";
 const float Renderer::cornerVolumeDist = 1.75f;
@@ -109,7 +128,7 @@ Renderer::~Renderer()
 	releaseDevice();
 }
 
-HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn)
+HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd)
 {
 	dllRoot = rootDir;
 
@@ -126,7 +145,7 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn)
 	if (FAILED(hr))
 		return hr;
 
-	hr = initRenderTargets();
+	hr = initRenderTargets(hwnd);
 	if (FAILED(hr))
 		return hr;
 
@@ -149,7 +168,7 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn)
 	resetViewPort(TargetChains::Screen);
 
 	// Make sure this is initialized after fallback renderers and viewports
-	textRenderer = new TextRenderer(this, gWindowHandle, "Consolas", 20);
+	textRenderer = new TextRenderer(this, "C:/Windows/Fonts/consola.ttf", 20);
 
 	setRendering(true);
 
@@ -217,10 +236,10 @@ void Renderer::releaseDevice()
 	SAFE_RELEASE(renderContext);
 }
 
-HRESULT Renderer::initRenderTargets()
+HRESULT Renderer::initRenderTargets(HWND hwnd)
 {
 	Vec<int> size = getViewportSize(TargetChains::Screen);
-	renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT] = std::make_shared<SwapChainTarget>(this, gWindowHandle, size.x, size.y);
+	renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT] = std::make_shared<SwapChainTarget>(this, hwnd, size.x, size.y);
 	renderChains[TargetChains::Capture][RenderTargetTypes::DefaultRT] = std::make_shared<ReadbackRenderTarget>(this, size.x, size.y);
 
 	return S_OK;
@@ -1192,24 +1211,27 @@ void Renderer::renderScaleValue(TargetChains chain, const Camera* camera)
 		}
 	}
 
+	int charOffY = textRenderer->getFontHeight();
 	if(scaleTextOn)
 	{
+		// TODO: Can make generalized utf-8 char if we use the a more general atlas bake
 		char buff[36];
 		if( closestUnits >= 1.0f )
-			sprintf(buff, "%.0f%cm", closestUnits, 0xb5);
+			sprintf(buff, "%.0f%cm", closestUnits, 'u');
 		else if( closestUnits >= 0.1f)
-			sprintf(buff, "%.1f%cm", closestUnits, 0xb5);
+			sprintf(buff, "%.1f%cm", closestUnits, 'u');
 		else
-			sprintf(buff, "%.2f%cm", closestUnits, 0xb5);
+			sprintf(buff, "%.2f%cm", closestUnits, 'u');
 
-		Vec<int> textPos(viewSize.x-100, viewSize.y-25,0);
+		Vec<int> textPos(viewSize.x-110, viewSize.y-5,0);
 		textRenderer->drawString(buff, textPos);
 	}
 
 	int barWidth = round(closestUnits / sz);
+	int barheight = 10;
 
-	Vec<int> tl(viewSize.x-85-barWidth/2, viewSize.y-35, 0);
-	Vec<int> size(barWidth, 10, 0);
+	Vec<int> tl(viewSize.x-85-barWidth/2, viewSize.y-charOffY-5, 0);
+	Vec<int> size(barWidth, barheight, 0);
 
 	textRenderer->drawRect(tl, size, Color(1.0f,1.0f,1.0f,1.0f));
 }
@@ -1222,7 +1244,8 @@ void Renderer::renderFrameNum(TargetChains chain)
 	const Vec<int>& viewSize = getViewportSize(chain);
 	//const Vec<int>& viewSize = viewportSize[chain];
 
-	Vec<int> screenPos(viewSize.x-120, 10, 0);
+	int charOffY = textRenderer->getFontHeight();
+	Vec<int> screenPos(viewSize.x-120, charOffY+3, 0);
 	textRenderer->drawString(buff, screenPos);
 }
 
@@ -1280,30 +1303,31 @@ void Renderer::renderFPS(TargetChains chain)
 	else
 		sprintf(buff, "FPS:%.0f", fps);
 
-	textRenderer->drawString(buff, Vec<int>(20,10,0));
+	int charOffY = textRenderer->getFontHeight();
+	textRenderer->drawString(buff, Vec<int>(20,charOffY+5,0));
 
 	if(statsOn)
 	{
 		sprintf(buff, "Start:   %.3fms", avgStart);
-		textRenderer->drawString(buff, Vec<int>(20, 40, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 2*charOffY+5, 0));
 
 		sprintf(buff, "Pre:     %.3fms", avgPre);
-		textRenderer->drawString(buff, Vec<int>(20, 60, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 3*charOffY+5, 0));
 
 		sprintf(buff, "Main:    %.3fms", avgMain);
-		textRenderer->drawString(buff, Vec<int>(20, 80, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 4*charOffY+5, 0));
 
 		sprintf(buff, "Post:    %.3fms", avgPost);
-		textRenderer->drawString(buff, Vec<int>(20, 100, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 5*charOffY+5, 0));
 
 		sprintf(buff, "Overlay: %.3fms", avgGdi);
-		textRenderer->drawString(buff, Vec<int>(20, 120, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 6*charOffY+5, 0));
 
 		sprintf(buff, "Full:    %.3fms", avgFrame);
-		textRenderer->drawString(buff, Vec<int>(20, 140, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 7*charOffY+5, 0));
 
 		sprintf(buff, "Present: %.3fms", avgEnd);
-		textRenderer->drawString(buff, Vec<int>(20, 165, 0));
+		textRenderer->drawString(buff, Vec<int>(20, 8*charOffY+5, 0));
 	}
 }
 
@@ -1371,20 +1395,28 @@ IDXGISwapChain1* Renderer::createSwapChain(HWND hWnd, Vec<size_t> dims, bool ste
 
 	swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
 
-	swapDesc.BufferCount = 1;
+	swapDesc.BufferCount = 2;
 	swapDesc.Scaling = DXGI_SCALING_STRETCH;
-	swapDesc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+	swapDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
 
 	// TODO: Which alpha mode is desired?
 	swapDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
 
-	// TODO: We should look into GDI alternatives, and may not need mode-switch capability
-	swapDesc.Flags = flags;
-
-	IDXGISwapChain1* swapChain;
-	HRESULT hr = renderFactory->CreateSwapChainForHwnd(renderDevice, hWnd, &swapDesc, NULL, NULL, &swapChain);
-	if ( FAILED(hr) )
-		sendHrErrMessage(hr);
+	IDXGISwapChain1* swapChain = nullptr;
+	if (hWnd != nullptr)
+	{
+		// TODO: We may not need mode-switch capability
+		swapDesc.Flags = flags;
+		HRESULT hr = renderFactory->CreateSwapChainForHwnd(renderDevice, hWnd, &swapDesc, NULL, NULL, &swapChain);
+		if ( FAILED(hr) )
+			sendHrErrMessage(hr);
+	}
+	else
+	{
+		HRESULT hr = renderFactory->CreateSwapChainForComposition(renderDevice, &swapDesc, nullptr, &swapChain);
+		if ( FAILED(hr) )
+			sendHrErrMessage(hr);
+	}
 
 	return swapChain;
 }
@@ -1637,6 +1669,11 @@ const Vec<int>& Renderer::getViewportSize(TargetChains selectChain) const
 	return scaledViewSize[selectChain];
 }
 
+const Vec<int>& Renderer::viewPortSize(TargetChains selectChain) const
+{
+	return getViewportSize(selectChain);
+}
+
 void Renderer::resizeViewPort(Vec<int> sizeIn, TargetChains selectChain)
 {
 	setViewportSize(sizeIn, selectChain);
@@ -1773,208 +1810,36 @@ unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
 
 HRESULT Renderer::captureWindow(std::string* filenameOut)
 {
-	// THIS CODE AND INFORMATION IS PROVIDED "AS IS" WITHOUT WARRANTY OF
-	// ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING BUT NOT LIMITED TO
-	// THE IMPLIED WARRANTIES OF MERCHANTABILITY AND/OR FITNESS FOR A
-	// PARTICULAR PURPOSE.
-	//
-	// Copyright (c) Microsoft Corporation. All rights reserved
-
-	//
-	//   FUNCTION: CaptureAnImage(HWND hWnd)
-	//
-	//   PURPOSE: Captures a screenshot into a window and then saves it in a .bmp file.
-	//
-	//   COMMENTS: 
-	//
-	//      Note: This sample will attempt to create a file called captureqwsx.bmp 
-	//        
-	//     
 	static int nt = 0;
-	//HDC hdcScreen;
 
 	CHAR wsz[1024];
-	DWORD dwError;
-	HRESULT hr = S_FALSE;
 
 	nt++;
 
 	memset(wsz, 0, sizeof(wsz));
-	sprintf_s(wsz, "%s\\%s_%05d.bmp", captureFilePath.c_str(),captureFileName.c_str(), nt);
+	sprintf_s(wsz, "%s\\%s_%05d.png", captureFilePath.c_str(),captureFileName.c_str(), nt);
 
 	if (filenameOut!=NULL)
 		*filenameOut = wsz;
 
-	DWORD dwBmpSize = 0;
-	BITMAPINFOHEADER bi;
-	unsigned char* lpbitmap = captureWindow(dwBmpSize,bi);
-	if (lpbitmap == NULL)
+	Vec<size_t> dims;
+	uint8_t* bmpData = captureWindow(dims);
+	if (bmpData == NULL)
 		return E_FAIL;
 
-
-	// A file is created, this is where we will save the screen capture.
-	HANDLE hFile = CreateFileA(wsz,
-		GENERIC_WRITE,
-		0,
-		NULL,
-		CREATE_ALWAYS,
-		FILE_ATTRIBUTE_NORMAL, NULL);
-	if (INVALID_HANDLE_VALUE == hFile)
+	// TODO: Seems like the capture volume alpha is like 0.5, should figure out why
+	// HACK: Just make sure whole image is alpha 1.0
+	const size_t pxsize = 4;
+	for (size_t i=0; i < dims.x*dims.y; ++i)
 	{
-		dwError = GetLastError();
-		delete[] lpbitmap;
-		return hr;
+		bmpData[pxsize*i+3] = 255;
 	}
 
+	// stbi_write_png returns non-zero on success (it is not an HRESULT)
+	int written = stbi_write_png(wsz, static_cast<int>(dims.x), static_cast<int>(dims.y), static_cast<int>(pxsize), bmpData, 0);
 
-	// Add the size of the headers to the size of the bitmap to get the total file size
-	DWORD dwSizeofDIB = dwBmpSize + sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+	// The readback buffer is allocated by ReadbackRenderTarget::capture() and owned by the caller
+	delete[] bmpData;
 
-	//Offset to where the actual bitmap bits start.
-	BITMAPFILEHEADER   bmfHeader;
-	bmfHeader.bfOffBits = (DWORD)sizeof(BITMAPFILEHEADER) + (DWORD)sizeof(BITMAPINFOHEADER);
-
-	//Size of the file
-	bmfHeader.bfSize = dwSizeofDIB;
-
-	//bfType must always be BM for Bitmaps
-	bmfHeader.bfType = 0x4D42; //BM   
-
-	DWORD dwBytesWritten = 0;
-	WriteFile(hFile, (LPSTR)&bmfHeader, sizeof(BITMAPFILEHEADER), &dwBytesWritten, NULL);
-	WriteFile(hFile, (LPSTR)&bi, sizeof(BITMAPINFOHEADER), &dwBytesWritten, NULL);
-	WriteFile(hFile, (LPSTR)lpbitmap, dwBmpSize, &dwBytesWritten, NULL);
-
-	//Close the handle for the file that was created
-	CloseHandle(hFile);
-
-	delete[] lpbitmap;
-
-	return S_OK;
-}
-
-HRESULT Renderer::captureWindow(std::string filePathIn, std::string fileNameIn, std::string& filenameOut)
-{
-	std::string oldCaptureFilePath = captureFilePath;
-	std::string oldCaptureFileName = captureFileName;
-
-	captureFilePath = filePathIn;
-	captureFileName = fileNameIn;
-
-	HRESULT hr;
-	hr = captureWindow(&filenameOut);
-
-	captureFilePath = oldCaptureFilePath;
-	captureFileName = oldCaptureFileName;
-
-	return hr;
-}
-
-unsigned char* Renderer::captureWindow(DWORD& dwBmpSize, BITMAPINFOHEADER& bi)
-{
-	HRESULT hr = E_FAIL;
-	HDC hdcMemDC = NULL;
-	HBITMAP hbmScreen = NULL;
-	BITMAP bmpScreen;
-	unsigned char* lpbitmap = NULL;
-
-	dwBmpSize = 0;
-
-	// Retrieve the handle to a display device context for the client 
-	// area of the window. 
-	renderContext->OMSetRenderTargets(0,0,0);
-
-	HDC hdcWindow = getSwapChain()->getDC();
-
-	// Create a compatible DC which is used in a BitBlt from the window DC
-	hdcMemDC = CreateCompatibleDC(hdcWindow);
-
-	if(!hdcMemDC)
-	{
-		MessageBox(gWindowHandle,"CreateCompatibleDC has failed","Failed",MB_OK);
-		return NULL;
-	}
-
-	// Get the client area for size calculation
-	RECT rcClient;
-	GetClientRect(gWindowHandle,&rcClient);
-
-	//This is the best stretch mode
-	SetStretchBltMode(hdcWindow,HALFTONE);
-
-	// Create a compatible bitmap from the Window DC
-	hbmScreen = CreateCompatibleBitmap(hdcWindow,rcClient.right - rcClient.left,rcClient.bottom - rcClient.top);
-
-	if(!hbmScreen)
-	{
-		MessageBox(gWindowHandle,"CreateCompatibleBitmap Failed","Failed",MB_OK);
-		return NULL;
-	}
-
-	// Select the compatible bitmap into the compatible memory DC.
-	SelectObject(hdcMemDC,hbmScreen);
-
-	// Bit block transfer into our compatible memory DC.
-	if(!BitBlt(hdcMemDC,
-		0,0,
-		rcClient.right - rcClient.left,rcClient.bottom - rcClient.top,
-		hdcWindow,
-		0,0,
-		SRCCOPY))
-	{
-		MessageBox(gWindowHandle,"BitBlt has failed","Failed",MB_OK);
-
-		DeleteObject(hbmScreen);
-
-		return NULL;
-	}
-
-	// Get the BITMAP from the HBITMAP
-	GetObject(hbmScreen,sizeof(BITMAP),&bmpScreen);
-
-	bi.biSize = sizeof(BITMAPINFOHEADER);
-	bi.biWidth = bmpScreen.bmWidth;
-	bi.biHeight = bmpScreen.bmHeight;
-	bi.biPlanes = 1;
-	bi.biBitCount = 32;
-	bi.biCompression = BI_RGB;
-	bi.biSizeImage = 0;
-	bi.biXPelsPerMeter = 0;
-	bi.biYPelsPerMeter = 0;
-	bi.biClrUsed = 0;
-	bi.biClrImportant = 0;
-
-	dwBmpSize = ((bmpScreen.bmWidth * bi.biBitCount + 31) / 32) * 4 * bmpScreen.bmHeight;
-
-	// Starting with 32-bit Windows, GlobalAlloc and LocalAlloc are implemented as wrapper functions that 
-	// call HeapAlloc using a handle to the process's default heap. Therefore, GlobalAlloc and LocalAlloc 
-	// have greater overhead than HeapAlloc.
-	HANDLE hDIB = GlobalAlloc(GHND,dwBmpSize);
-	lpbitmap = (unsigned char *)GlobalLock(hDIB);
-
-	// Gets the "bits" from the bitmap and copies them into a buffer 
-	// which is pointed to by lpbitmap.
-	GetDIBits(hdcWindow,hbmScreen,0,
-		(UINT)bmpScreen.bmHeight,
-		lpbitmap,
-		(BITMAPINFO *)&bi,DIB_RGB_COLORS);
-
-	unsigned char* imOut = new unsigned char[dwBmpSize];
-	memcpy(imOut,lpbitmap,sizeof(char)*dwBmpSize);
-
-	//Unlock and Free the DIB from the heap
-	GlobalUnlock(hDIB);
-	GlobalFree(hDIB);
-
-	DeleteObject(hbmScreen);
-
-	bool bSuccess = DeleteDC(hdcMemDC);
-	if(!bSuccess)
-	{
-		MessageBox(gWindowHandle, "Delete DC Failed", "Failed", MB_OK);
-	}
-
-	getSwapChain()->releaseDC();
-
-	return imOut;
+	return (written != 0) ? S_OK : E_FAIL;
 }

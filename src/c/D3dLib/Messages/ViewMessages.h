@@ -1,25 +1,12 @@
 #pragma once
-#include "Message.h"
-#include "RenderMessages.h"
+#include "Messages/Message.h"
+#include "Messages/RenderMessages.h"
 
-#include "Renderer.h"
+#include "D3d/Renderer.h"
 
 #include <set>
 
 // Basic view messages
-class MessageSetWindowSize: public Message
-{
-public:
-	MessageSetWindowSize(int width, int height) : width(width), height(height){}
-
-protected:
-	virtual bool process();
-
-private:
-	int width;
-	int height;
-};
-
 class MessageSetDpiScale : public Message
 {
 public:

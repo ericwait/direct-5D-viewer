@@ -14,8 +14,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
-#include "Vec.h"
-#include "VertexLayouts.h"
+#include "Global/Vec.h"
+#include "D3d/VertexLayouts.h"
 
 #include <d3d11.h>
 #include <DXGI1_2.h>
@@ -109,7 +109,7 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Class setup including getters and setters
 //////////////////////////////////////////////////////////////////////////
-	HRESULT init(std::string rootDir, Vec<int> viewportSizeIn);
+	HRESULT init(std::string rootDir, Vec<int> viewportSizeIn, HWND hwnd = nullptr);
 
 //Setters
 	void setRendering(bool rendering){isRendering = rendering;}
@@ -127,6 +127,7 @@ public:
 	void clearPixelShaderList();
 	void clearFallbackShaders();
 
+	const Vec<int>& viewPortSize(TargetChains selectChain = TargetChains::Screen) const;
 	void resizeViewPort(Vec<int> sizeIn, TargetChains selectChain = TargetChains::Screen);
 	void flushContext();
 
@@ -175,9 +176,6 @@ public:
 	int getPolygon(Vec<float> pnt, Vec<float> direction);
 	float getClipChunkPercent(){return clipChunkPercent;}
 	HRESULT captureWindow(std::string* filenameOut);
-	HRESULT captureWindow(std::string filePathIn, std::string fileNameIn, std::string& filenameOut);
-	unsigned char* captureWindow(DWORD& dwBmpSize,BITMAPINFOHEADER& bi);
-
 	unsigned char* captureWindow(Vec<size_t>& dims);
 
 	std::string getDllDir() { return dllRoot; }
@@ -239,7 +237,7 @@ public:
 private:
 	HRESULT initDevice();
 	HRESULT initDepthStencils();
-	HRESULT initRenderTargets();
+	HRESULT initRenderTargets(HWND hwnd);
 	HRESULT resetViewPort(TargetChains selectChain);
 	void createBlendState();
 	
