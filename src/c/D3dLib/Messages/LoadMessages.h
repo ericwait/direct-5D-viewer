@@ -99,6 +99,7 @@ public:
 	virtual ~MessageLoadPolys();
 
 	void addPoly(QueuePolygon* newPolygon);
+	static void clearRootNodes();
 
 protected:
 	virtual bool process();

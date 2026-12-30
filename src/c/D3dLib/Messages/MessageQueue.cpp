@@ -9,47 +9,68 @@
 
 
 MessageQueue::MessageQueue(bool waitAllowed)
-	: failed(false), waitAllowed(waitAllowed), queueOpen(false)
+	: wakeEvent(NULL), queueOpen(false), waitAllowed(waitAllowed), failed(false), inFlight(0)
 {
-	mutex = CreateMutex(NULL, FALSE, NULL);
+	wakeEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
 }
 
 MessageQueue::~MessageQueue()
 {
-	if (mutex != NULL)
-		CloseHandle(mutex);
+	clear();
 
-	mutex = NULL;
+	if (wakeEvent != NULL)
+	{
+		CloseHandle(wakeEvent);
+		wakeEvent = NULL;
+	}
 }
 
 void MessageQueue::open()
 {
-	queueOpen = true;
-    failed = false;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		queueOpen = true;
+		failed = false;
+	}
+	if (wakeEvent != NULL)
+		SetEvent(wakeEvent);
 }
 
 void MessageQueue::close()
 {
-	queueOpen = false;
-	clear();
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		queueOpen = false;
+		while ( !messages.empty() )
+		{
+			Message* nextMessage = messages.front();
+			messages.pop();
+			delete nextMessage;
+		}
+	}
+	if (wakeEvent != NULL)
+		SetEvent(wakeEvent);
+	cv.notify_all();
 }
 
 bool MessageQueue::pushMessage(Message* newMessage, bool forceWait)
 {
-	DWORD waitTerm = WaitForSingleObject(mutex, INFINITE);
+	std::unique_lock<std::mutex> lock(mutex);
 
-    failed = false;
+	failed = false;
 	messages.push(newMessage);
 
-	ReleaseMutex(mutex);
+	if (wakeEvent != NULL)
+		SetEvent(wakeEvent);
 
 	if ( !queueOpen )
 		return false;
 
 	if ( waitAllowed && forceWait )
 	{
-		while ( !failed && !messages.empty() )
-			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		cv.wait(lock, [this]() {
+			return failed || !queueOpen || (messages.empty() && inFlight == 0);
+		});
 	}
 
 	return true;
@@ -58,51 +79,51 @@ bool MessageQueue::pushMessage(Message* newMessage, bool forceWait)
 bool MessageQueue::processNext()
 {
 	Message* nextMessage = NULL;
-	if ( !messages.empty() )
 	{
-		// NOTE: Front isn't threadsafe unfortunately, this is the only
-		// thread that pops though so only single conditional required
-		DWORD waitTerm = WaitForSingleObject(mutex, INFINITE);
+		std::lock_guard<std::mutex> lock(mutex);
+		if ( messages.empty() )
+			return true;
+
 		nextMessage = messages.front();
-		ReleaseMutex(mutex);
+		messages.pop();
+		++inFlight;
 	}
 
-	// Process message before it's removed from the queue
 	bool success = true;
 	if ( nextMessage )
 		success = nextMessage->process();
 
-	// Acquire mutex to pop message, pop needs to happen last so that blocking push code works
-	DWORD waitTerm = WaitForSingleObject(mutex, INFINITE);
-	messages.pop();
-	ReleaseMutex(mutex);
-
 	SAFE_DELETE(nextMessage);
 
-	// TODO: Have a better way of failing
-	if ( !success )
-		failed = true;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		--inFlight;
+		if ( !success )
+			failed = true;
+	}
 
+	cv.notify_all();
 	return success;
 }
 
-size_t MessageQueue::getNumMessages()
+size_t MessageQueue::getNumMessages() const
 {
+	std::lock_guard<std::mutex> lock(mutex);
 	return messages.size();
 }
 
 void MessageQueue::clear()
 {
-	DWORD waitTerm = WaitForSingleObject(mutex, INFINITE);
-
-	while ( !messages.empty() )
 	{
-		Message* nextMessage = messages.front();
-		messages.pop();
+		std::lock_guard<std::mutex> lock(mutex);
+		while ( !messages.empty() )
+		{
+			Message* nextMessage = messages.front();
+			messages.pop();
 
-		delete nextMessage;
+			delete nextMessage;
+		}
 	}
-
-	ReleaseMutex(mutex);
+	cv.notify_all();
 }
 

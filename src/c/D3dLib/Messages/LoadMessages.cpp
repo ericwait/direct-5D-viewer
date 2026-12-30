@@ -9,13 +9,15 @@
 
 
 MessageInitVolume::MessageInitVolume(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physSize, bool columnMajor)
-	: numFrames(numFrames), numChannels(numChannels), dims(dims), physicalSize(physSize), columnMajor(true)
+	: numFrames(numFrames), numChannels(numChannels), dims(dims), physicalSize(physSize), columnMajor(columnMajor)
 {}
 
 bool MessageInitVolume::process()
 {
 	if ( !gRenderer )
 		return false;
+
+	MessageLoadPolys::clearRootNodes();
 
 	HRESULT hr = initVolume(numFrames, numChannels, dims, physicalSize, columnMajor);
 	if ( FAILED(hr) )
@@ -36,7 +38,7 @@ MessageLoadTextureFrame::MessageLoadTextureFrame(GraphicObjectTypes type, int fr
 bool MessageLoadTextureFrame::process()
 {
 	if ( !gRenderer )
-		false;
+		return false;
 
 	const VolumeInfo* info = gRenderer->getVolumeInfo();
 	if ( !info )
@@ -140,6 +142,11 @@ MessageLoadPolys::~MessageLoadPolys()
 void MessageLoadPolys::addPoly(QueuePolygon* newPolygon)
 {
 	polygons.push_back(newPolygon);
+}
+
+void MessageLoadPolys::clearRootNodes()
+{
+	rootNodes.clear();
 }
 
 bool MessageLoadPolys::process()
@@ -246,6 +253,7 @@ bool MessageDeleteAllPolys::process()
 		return true;
 
 	gRenderer->removeSceneObjects(GraphicObjectTypes::Polygons);
+	MessageLoadPolys::clearRootNodes();
 
 	return true;
 }

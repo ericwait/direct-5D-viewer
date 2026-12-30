@@ -25,7 +25,7 @@
 
 DWORD threadID;
 HANDLE gTermEvent = NULL;
-volatile bool gRendererInit = false;
+std::atomic<bool> gRendererInit(false);
 
 bool registerExitFunction = false;
 HANDLE messageLoopHandle = NULL;

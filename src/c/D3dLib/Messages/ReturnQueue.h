@@ -14,6 +14,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+#include <mutex>
 #include <queue>
 #include <vector>
 #include <string>
@@ -53,11 +54,11 @@ public:
 	void addMessage(std::string command,std::string message,double val1,double val2,unsigned char* aray);
 	void addErrorMessage(HRESULT hr);
 	void addErrorMessage(std::string message);
-	size_t size() { return messages.size(); }
-	bool isempty() { return messages.empty(); }
-	bool hasError() { return errorExist; }
-	bool doneLoading() { return loadDone; }
-	void clearLoadFlag() { loadDone = false; }
+	size_t size() const;
+	bool isempty() const;
+	bool hasError() const;
+	bool doneLoading() const;
+	void clearLoadFlag();
 	void clear();
 	std::vector<RtnMessage> flushQueue();
 
@@ -66,6 +67,6 @@ private:
 	bool validQueue;
 	bool errorExist;
 	bool loadDone;
-	HANDLE queueMutex;
+	mutable std::mutex queueMutex;
 	std::queue<RtnMessage> messages;
 };

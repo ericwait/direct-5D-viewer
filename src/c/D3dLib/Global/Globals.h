@@ -24,6 +24,7 @@
 #include "MessageQueue.h"
 #include "ReturnQueue.h"
 
+#include <atomic>
 #include "windows.h"
 
 #undef max
@@ -33,7 +34,7 @@
 extern HANDLE gTermEvent;
 extern HWND gWindowHandle;
 extern HFONT gFont;
-extern volatile bool gRendererInit;
+extern std::atomic<bool> gRendererInit;
 
 //Implemented in Initialization.cpp
 extern unsigned int gWindowWidth;

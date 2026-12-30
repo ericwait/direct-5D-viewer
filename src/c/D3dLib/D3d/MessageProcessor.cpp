@@ -20,9 +20,10 @@
 #include "ModuleInfo.h"
 #include "WidgetData.h"
 #include "LoadData.h"
+#include "LoadMessages.h"
 #include "MessageHelpers.h"
 
-#include <time.h>
+#include <chrono>
 #include <thread>
 
 bool gUpdateShaders = true;
@@ -332,6 +333,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 				// make window size appropriate for a 4k movie (UHD = 3840 x 2160)
 				ClientResize(gWindowHandle, 3840, 2160);
 			}
+			else
 			{
 				gMsgQueueToMex.addMessage("keyDown","number",1.0);
 			}
@@ -348,6 +350,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 				// make window size appropriate for a two panel 4k movie (UHD = 3840 x 2160)
 				ClientResize(gWindowHandle, 3840/2, 2160);
 			}
+			else
 			{
 				gMsgQueueToMex.addMessage("keyDown","number",2.0);
 			}
@@ -364,6 +367,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 				// make window size appropriate for a three panel 4k movie (UHD = 3840 x 2160)
 				ClientResize(gWindowHandle, 3840/3, 2160);
 			}
+			else
 			{
 				gMsgQueueToMex.addMessage("keyDown","number",3.0);
 			}
@@ -380,6 +384,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 				// make window size appropriate for a four panel 4k movie (UHD = 3840 x 2160)
 				ClientResize(gWindowHandle, 3840/2, 2160/2);
 			}
+			else
 			{
 				gMsgQueueToMex.addMessage("keyDown","number",4.0);
 			}
@@ -437,7 +442,7 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 		if(VK_MENU==wParam)
 		{
 			altDown = false;
-			gMsgQueueToMex.addMessage("keyDown", "alt");
+			gMsgQueueToMex.addMessage("keyUp", "alt");
 		}
 		break;
 
@@ -448,16 +453,19 @@ LRESULT CALLBACK wndProc(HWND hWnd,UINT message,WPARAM wParam,LPARAM lParam)
 
 void updateTime()
 {
-	static clock_t lastTimeUpdate = clock();
-	static clock_t lastRotateUpdate = clock();
-	static clock_t lastShaderUpdate = clock();
+	using Clock = std::chrono::steady_clock;
+	static auto lastTimeUpdate = Clock::now();
+	static auto lastRotateUpdate = Clock::now();
+	static auto lastShaderUpdate = Clock::now();
+
+	auto now = Clock::now();
 
 	if ( gPlay )
 	{
-		float timeFromLast = (float)(clock() - lastTimeUpdate) / CLOCKS_PER_SEC;
+		float timeFromLast = std::chrono::duration<float>(now - lastTimeUpdate).count();
 		if ( timeFromLast > 1.0f/gFramesPerSec )
 		{
-			lastTimeUpdate = clock();
+			lastTimeUpdate = now;
 
 			gRenderer->incrementFrame();
 
@@ -467,10 +475,10 @@ void updateTime()
 
 	if ( gRotate )
 	{
-		float timeFromLast = (float)(clock() - lastRotateUpdate) / CLOCKS_PER_SEC;
+		float timeFromLast = std::chrono::duration<float>(now - lastRotateUpdate).count();
 		if ( timeFromLast > 2.5f/numAngles )
 		{
-			lastRotateUpdate = clock();
+			lastRotateUpdate = now;
 
 			DirectX::XMMATRIX previousWorldRotation = gRenderer->getRootWorldRotation();
 			gRenderer->setWorldRotation(previousWorldRotation*ROT_X);
@@ -481,10 +489,10 @@ void updateTime()
 
 	if ( gUpdateShaders )
 	{
-		float shaderUpdateElapsed = (float)(clock() - lastShaderUpdate) / CLOCKS_PER_SEC;
+		float shaderUpdateElapsed = std::chrono::duration<float>(now - lastShaderUpdate).count();
 		if ( shaderUpdateElapsed > 1.0f )
 		{
-			lastShaderUpdate = clock();
+			lastShaderUpdate = now;
 
 			bool update = gRenderer->updateRegisteredShaders();
 			if ( update )
@@ -556,29 +564,30 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 		startThreadQueue();
 		gRendererInit = true;
 
-		DWORD termWait = WaitForSingleObject(gTermEvent,0);
+		DWORD termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
 
 		try
 		{
 			// DirectX thread
 			while(termWait != WAIT_OBJECT_0 && SUCCEEDED(hr))
 			{
-				if(PeekMessage(&msg,NULL,0,0,PM_REMOVE))
+				while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
 				{
+					if (msg.message == WM_QUIT)
+					{
+						hr = S_FALSE;
+						break;
+					}
 					TranslateMessage(&msg);
 					DispatchMessage(&msg);
 				}
 
-				// Start tearing down the thread in the case of WM_QUIT
-				if ( msg.message == WM_QUIT )
-				{
-					hr = S_FALSE;
+				if (hr == S_FALSE)
 					break;
-				}
 
 				// Check messages from the MEX thread
 				hr = checkMessage();
-				if ( FAILED(hr) )
+				if ( FAILED(hr) || hr == S_FALSE )
 					break;
 
 				// Update any time-related parts of renderer
@@ -588,8 +597,29 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 				// This function checks if renderer needs update then calls renderall()
 				gRenderer->renderUpdate();
 
+				termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
+				if (termWait == WAIT_OBJECT_0)
+					break;
 
-				termWait = WaitForSingleObject(gTermEvent,0);
+				// Avoid spinning a CPU core at 100% when idle
+				if (!gPlay && !gRotate && !gCapture && !gRenderer->needsUpdate() && gMsgQueueToDirectX.getNumMessages() == 0)
+				{
+					HANDLE waitHandles[2];
+					DWORD handleCount = 0;
+					if (gTermEvent != NULL)
+						waitHandles[handleCount++] = gTermEvent;
+					HANDLE wakeEvent = gMsgQueueToDirectX.getWakeEvent();
+					if (wakeEvent != NULL)
+						waitHandles[handleCount++] = wakeEvent;
+
+					DWORD timeoutMs = gUpdateShaders ? 250 : INFINITE;
+					MsgWaitForMultipleObjects(handleCount, waitHandles, FALSE, timeoutMs, QS_ALLINPUT);
+					termWait = (gTermEvent != NULL) ? WaitForSingleObject(gTermEvent, 0) : WAIT_TIMEOUT;
+				}
+				else if ((gPlay || gRotate) && !gCapture && !gRenderer->needsUpdate() && gMsgQueueToDirectX.getNumMessages() == 0)
+				{
+					Sleep(1);
+				}
 			}
 		}
 		catch(const std::exception& e)
@@ -626,12 +656,20 @@ DWORD WINAPI messageLoop(LPVOID lpParam)
 
 	try
 	{
+		MessageLoadPolys::clearRootNodes();
 		SAFE_DELETE(gRenderer);
 		SAFE_DELETE(gCameraDefaultMesh);
 		SAFE_DELETE(gCameraWidget);
 		SAFE_DELETE(gCameraText);
 
+		if (gFont != NULL)
+		{
+			DeleteObject(gFont);
+			gFont = NULL;
+		}
+
 		DestroyWindow(gWindowHandle);
+		gWindowHandle = NULL;
 		UnregisterClass(szWndClassName,ModuleInfo::getInstance());
 
 		gRendererInit = false;

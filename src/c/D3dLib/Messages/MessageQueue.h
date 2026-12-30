@@ -3,6 +3,8 @@
 #include "Message.h"
 
 #include <windows.h>
+#include <condition_variable>
+#include <mutex>
 #include <queue>
 
 class MessageQueue
@@ -17,16 +19,20 @@ public:
 	bool pushMessage(Message* message, bool forceWait = false);
 	bool processNext();
 
-	size_t getNumMessages();
+	size_t getNumMessages() const;
+	HANDLE getWakeEvent() const { return wakeEvent; }
 
 	void clear();
 
 private:
-	HANDLE mutex;
+	mutable std::mutex mutex;
+	std::condition_variable cv;
+	HANDLE wakeEvent;
 
-	volatile bool queueOpen;
-	volatile bool waitAllowed;
-	volatile bool failed;
+	bool queueOpen;
+	bool waitAllowed;
+	bool failed;
+	size_t inFlight;
 
 	std::queue<Message*> messages;
 };

@@ -18,33 +18,48 @@
 #include <stdexcept>
 
 ReturnQueue::ReturnQueue()
+	: validQueue(true), errorExist(false), loadDone(false)
 {
-	queueMutex = CreateMutex(NULL,FALSE,NULL);
-	errorExist = false;
 }
 
 ReturnQueue::~ReturnQueue()
 {
-	if (queueMutex!=NULL)
-		CloseHandle(queueMutex);
+}
 
-	queueMutex = NULL;
+size_t ReturnQueue::size() const
+{
+	std::lock_guard<std::mutex> lock(queueMutex);
+	return messages.size();
+}
+
+bool ReturnQueue::isempty() const
+{
+	std::lock_guard<std::mutex> lock(queueMutex);
+	return messages.empty();
+}
+
+bool ReturnQueue::hasError() const
+{
+	std::lock_guard<std::mutex> lock(queueMutex);
+	return errorExist;
+}
+
+bool ReturnQueue::doneLoading() const
+{
+	std::lock_guard<std::mutex> lock(queueMutex);
+	return loadDone;
+}
+
+void ReturnQueue::clearLoadFlag()
+{
+	std::lock_guard<std::mutex> lock(queueMutex);
+	loadDone = false;
 }
 
 RtnMessage ReturnQueue::getNextMessage()
 {
-	DWORD waitTime = INFINITE;
+	std::lock_guard<std::mutex> lock(queueMutex);
 	RtnMessage msgOut;
-
-#ifdef _DEBUG
-	waitTime = 36000;
-#endif // _DEBUG
-
-	DWORD waitTerm = WaitForSingleObject(queueMutex,waitTime);
-	if (waitTerm==WAIT_TIMEOUT)
-	{
-		throw std::runtime_error("Could not acquire mutex for message queue!");
-	}
 
 	if (messages.empty())
 	{
@@ -58,11 +73,8 @@ RtnMessage ReturnQueue::getNextMessage()
 		messages.pop();
 	}
 
-	ReleaseMutex(queueMutex);
-
-	if(errorExist && strcmp(msgOut.command.c_str(), "error")&&messages.empty())
+	if (errorExist && msgOut.command != "error" && messages.empty())
 		errorExist = false;
-
 
 	return msgOut;
 }
@@ -100,27 +112,14 @@ void ReturnQueue::addMessage(std::string command, std::string message, double va
 
 void ReturnQueue::addMessage(RtnMessage message)
 {
-	if(strcmp(message.command.c_str(), "loadDone")==0)
+	std::lock_guard<std::mutex> lock(queueMutex);
+	if (message.command == "loadDone")
 	{
 		loadDone = true;
 		return;
 	}
 
-	DWORD waitTime = INFINITE;
-
-#ifdef _DEBUG
-	waitTime = 36000;
-#endif // _DEBUG
-
-	DWORD waitTerm = WaitForSingleObject(queueMutex,waitTime);
-	if (waitTerm==WAIT_TIMEOUT)
-	{
-		throw std::runtime_error("Could not acquire mutex for message queue!");
-	}
-
 	messages.push(message);
-
-	ReleaseMutex(queueMutex);
 }
 
 void ReturnQueue::addMessage(std::string command,std::string message,double val1,double val2,unsigned char* aray)
@@ -145,8 +144,8 @@ void ReturnQueue::addErrorMessage(HRESULT hr)
 	msgIn.message = errMsg;
 	msgIn.val1 = hr;
 
-	addMessage(msgIn);
-
+	std::lock_guard<std::mutex> lock(queueMutex);
+	messages.push(msgIn);
 	errorExist = true;
 }
 
@@ -157,50 +156,26 @@ void ReturnQueue::addErrorMessage(std::string message)
 	msgIn.message = message;
 	msgIn.val1 = -1.0;
 
-	addMessage(msgIn);
-
+	std::lock_guard<std::mutex> lock(queueMutex);
+	messages.push(msgIn);
 	errorExist = true;
 }
 
 void ReturnQueue::clear()
 {
-	DWORD waitTime = INFINITE;
-
-#ifdef _DEBUG
-	waitTime = 36000;
-#endif // _DEBUG
-
-	DWORD waitTerm = WaitForSingleObject(queueMutex,waitTime);
-	if (waitTerm==WAIT_TIMEOUT)
-	{
-		throw std::runtime_error("Could not acquire mutex for message queue!");
-	}
-
+	std::lock_guard<std::mutex> lock(queueMutex);
 	while (!messages.empty())
 	{
 		messages.pop();
 	}
 
-	ReleaseMutex(queueMutex);
-
-	errorExist = true;
+	errorExist = false;
+	loadDone = false;
 }
 
 std::vector<RtnMessage> ReturnQueue::flushQueue()
 {
-	DWORD waitTime = INFINITE;
-	RtnMessage msgOut;
-
-#ifdef _DEBUG
-	waitTime = 36000;
-#endif // _DEBUG
-
-	DWORD waitTerm = WaitForSingleObject(queueMutex,waitTime);
-	if (waitTerm==WAIT_TIMEOUT)
-	{
-		throw std::runtime_error("Could not acquire mutex for message queue!");
-	}
-
+	std::lock_guard<std::mutex> lock(queueMutex);
 	std::vector<RtnMessage> queueOut;
 	if (messages.empty())
 	{
@@ -219,8 +194,6 @@ std::vector<RtnMessage> ReturnQueue::flushQueue()
 			messages.pop();
 		}
 	}
-
-	ReleaseMutex(queueMutex);
 
 	errorExist = false;
 

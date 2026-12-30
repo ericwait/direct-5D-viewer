@@ -26,8 +26,11 @@ void startThread(std::string rootDir)
 			mexErrMsgTxt("Could not create thread");
 		}
 
-		while (gRendererInit == false)
-			Sleep(1000);
+		while (!gRendererInit.load())
+		{
+			if (WaitForSingleObject(messageLoopHandle, 20) == WAIT_OBJECT_0)
+				break;
+		}
 
 		if (!checkRenderThread())
 			sendErrMessage("Failed to initialize the renderer thread!");
