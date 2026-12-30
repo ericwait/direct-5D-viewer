@@ -41,6 +41,7 @@
 - **`addErrorMessage()` / `addHrErrorMessage()`**: Route formatted errors (with `std::to_string(line)`) into that viewer's `ReturnQueue`.
 
 ### 2. Core Rendering Engine (`src/c/D3dLib`)
+- **Portable Math (`D3d/EigenHelpers.h`)**: All CPU transforms (`Camera`, `SceneNode`, `MeshPrimitive`, `Material`, `MaterialParams`, `Renderer`, `WindowContext`) use pure cross-platform **Eigen 3.4** with column vectors (`p' = M * p`) and `[0, 1]` clip-space Z—zero `DirectXMath` dependency. Matrices are uploaded `.transpose()` into HLSL constant buffers (`mul(Pos, World)`). Material parameter storage uses `Eigen::aligned_allocator` for 16-byte SIMD alignment.
 - **`Renderer` (`D3d/Renderer.cpp`)**: Holds a non-owning `ViewerContext*` and owns the DirectX 11 device, context, DXGI factory, swap chain (`DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL`), depth/rasterizer/blend states, capture counter, and shader registries. Tracks currently bound vertex/pixel shaders per renderer instance and compiles HLSL with live file-timestamp hot-reloading and automatic fallback shaders (`Fallback.hlsl`).
 - **`RenderTarget` (`D3d/RenderTarget.cpp`)**: Provides `SwapChainTarget` for on-screen presentation and `ReadbackRenderTarget` (staging texture + `stb_image_write` PNG output) for GDI-free offscreen capture.
 - **`SceneNode` & `RootSceneNode` (`D3d/SceneNode.cpp`)**: Organizes renderables into `Pre` (bounding border), `Main` (per-frame polygons and volume buffers), and `Post` (orientation widget) sections, supporting hierarchical transforms and ray-cast picking.
