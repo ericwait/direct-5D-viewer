@@ -38,7 +38,10 @@ void Camera::move(Vec<float> delta)
 
 void Camera::setNearZ(float val)
 {
-	nearZ = MAX(val,0.0f);
+	// XMMatrixPerspectiveFovRH requires NearZ > 0 (it asserts in Debug builds and
+	// produces a degenerate projection otherwise), so clamp to a small positive value.
+	constexpr float minNearZ = 1e-4f;
+	nearZ = MAX(val, minNearZ);
 	updateProjectionTransform();
 }
 

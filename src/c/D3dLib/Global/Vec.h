@@ -404,7 +404,11 @@ MIXED_PREFIX Vec<typename std::common_type<U, V>::type> operator+(U scalar, cons
 template <typename U, typename V, typename = EnableIfScalar<U>>
 MIXED_PREFIX Vec<typename std::common_type<U, V>::type> operator-(U scalar, const Vec<V>& vec)
 {
-	return vec.subFrom(scalar);
+	Vec<typename std::common_type<U, V>::type> outVec;
+	for (int i = 0; i < 3; ++i)
+		outVec.e[i] = scalar - vec.e[i];
+
+	return outVec;
 }
 
 /// @brief Multiplies each element of the vector by a scalar.
@@ -428,7 +432,11 @@ MIXED_PREFIX Vec<typename std::common_type<U, V>::type> operator*(U scalar, cons
 template <typename U, typename V, typename = EnableIfScalar<U>>
 MIXED_PREFIX Vec<typename std::common_type<U, V>::type> operator/(U scalar, const Vec<V>& vec)
 {
-	return vec.divideRight(scalar);
+	Vec<typename std::common_type<U, V>::type> outVec;
+	for (int i = 0; i < 3; ++i)
+		outVec.e[i] = scalar / vec.e[i];
+
+	return outVec;
 }
 
 

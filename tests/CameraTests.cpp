@@ -199,6 +199,35 @@ TEST_CASE(Camera, ResetRestoresOrientationAndNearPlane)
 	}
 }
 
+TEST_CASE(Camera, SetNearZClampsToPositiveValue)
+{
+	// Regression: setNearZ used to clamp to 0, which makes XMMatrixPerspectiveFovRH
+	// assert (NearZ > 0) in Debug builds and yields a singular projection in Release.
+	Camera camera(eyePos, origin, upDir, viewport);
+
+	camera.setNearZ(0.0f);
+	CHECK(camera.getNearZ() > 0.0f);
+	checkFiniteNonZero(camera.getProjectionTransform());
+	const float clampedNearZ = camera.getNearZ();
+
+	camera.setNearZ(-5.0f);
+	CHECK(camera.getNearZ() > 0.0f);
+	CHECK_EQ(camera.getNearZ(), clampedNearZ);
+	checkFiniteNonZero(camera.getProjectionTransform());
+
+	// The clamp must stay well below any near plane a caller would really ask for
+	CHECK(clampedNearZ < 0.01f);
+
+	// Ordinary positive values pass through untouched
+	camera.setNearZ(0.5f);
+	CHECK_EQ(camera.getNearZ(), 0.5f);
+	checkFiniteNonZero(camera.getProjectionTransform());
+
+	camera.setNearZ(2.0f);
+	CHECK_EQ(camera.getNearZ(), 2.0f);
+	checkFiniteNonZero(camera.getProjectionTransform());
+}
+
 TEST_CASE(Camera, CenterRayPointsAlongViewDirection)
 {
 	// Looking down -Z
