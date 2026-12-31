@@ -58,6 +58,12 @@ if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
+# Python bindings: the nanobind extension module behind the direct5d package
+option(BUILD_PYTHON "Build Python nanobind extension module" OFF)
+if(BUILD_PYTHON)
+    add_subdirectory(src/c/Python)
+endif()
+
 find_package(Matlab)
 if(Matlab_FOUND)
     add_subdirectory(src/c/Mex)

@@ -45,3 +45,8 @@ src/c/d3dViewer.VC.opendb
 *.ipch
 build
 .vs/
+
+# Python build artifacts
+__pycache__/
+*.pyc
+*.egg-info/

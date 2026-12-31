@@ -20,18 +20,34 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # Python_EXECUTABLE pins the bindings to the interpreter set up above
+      # (the runners carry several)
       - name: Configure
-        run: cmake -S . -B build -DBUILD_TESTING=ON
+        run: cmake -S . -B build -DBUILD_TESTING=ON -DBUILD_PYTHON=ON "-DPython_EXECUTABLE=${{ steps.python.outputs.python-path }}"
 
       # Windows (Direct3D 11) and macOS (Metal) also build the windowed viewer
       - name: Build
         if: runner.os != 'Linux'
-        run: cmake --build build --config Release --target D3dLib D3dLibTests StandaloneApp --parallel
+        run: cmake --build build --config Release --target D3dLib D3dLibTests StandaloneApp _direct5d --parallel
 
       # Linux has no native window or GPU backend yet
       - name: Build (Linux)
         if: runner.os == 'Linux'
-        run: cmake --build build --config Release --target D3dLib D3dLibTests --parallel
+        run: cmake --build build --config Release --target D3dLib D3dLibTests _direct5d --parallel
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      # Smoke test of the Python bindings: upload a small volume and time a few
+      # offscreen frames. --build-dir takes the build tree and finds the module
+      # under it (src/c/Python, plus /Release with a multi-config generator).
+      # On Linux the backend is still "Null": the script reports that and
+      # exits 0 without rendering.
+      - name: Python benchmark smoke test
+        run: python scripts/benchmark.py --dims 64 64 32 --channels 2 --size 320 240 --frames 5 --warmup 2 --build-dir build
