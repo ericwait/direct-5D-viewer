@@ -22,9 +22,16 @@ jobs:
 
       - name: Set up Python
         id: python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
+
+      # The Linux GPU backend is Vulkan, with its GLSL shaders compiled by
+      # shaderc at run time. The runners have no GPU, so the tests and the
+      # benchmark below render on Mesa's software rasterizer (lavapipe).
+      - name: Install Vulkan dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev libshaderc-dev mesa-vulkan-drivers vulkan-tools
 
       # Python_EXECUTABLE pins the bindings to the interpreter set up above
       # (the runners carry several)
@@ -36,7 +43,8 @@ jobs:
         if: runner.os != 'Linux'
         run: cmake --build build --config Release --target D3dLib D3dLibTests StandaloneApp _direct5d --parallel
 
-      # Linux has no native window or GPU backend yet
+      # Linux builds the Vulkan backend (VulkanDevice) but has no native window
+      # yet, so there is no standalone viewer to build
       - name: Build (Linux)
         if: runner.os == 'Linux'
         run: cmake --build build --config Release --target D3dLib D3dLibTests _direct5d --parallel
@@ -47,7 +55,7 @@ jobs:
       # Smoke test of the Python bindings: upload a small volume and time a few
       # offscreen frames. --build-dir takes the build tree and finds the module
       # under it (src/c/Python, plus /Release with a multi-config generator).
-      # On Linux the backend is still "Null": the script reports that and
-      # exits 0 without rendering.
+      # Every platform renders real pixels: Direct3D 11 on Windows, Metal on
+      # macOS and Vulkan (on Mesa lavapipe) on Linux.
       - name: Python benchmark smoke test
         run: python scripts/benchmark.py --dims 64 64 32 --channels 2 --size 320 240 --frames 5 --warmup 2 --build-dir build

@@ -27,10 +27,48 @@ elseif(APPLE)
         COMPILE_FLAGS "-fobjc-arc"
     )
 else()
-    # No GPU backend yet (Stage 3 adds VulkanDevice on Linux)
-    set(Rhi_SOURCES
-        ${D3dLib_DIR}/Rhi/NullDevice.cpp
-    )
+    # Linux (and other Unix): Vulkan, with GLSL compiled to SPIR-V at run time
+    # by shaderc. Both are optional: a machine without the Vulkan and shaderc
+    # development files still builds, with the stand-in NullDevice.
+    set(D3D_USE_VULKAN OFF)
+    if(UNIX AND NOT APPLE)
+        find_package(Vulkan QUIET)
+        # The shared library first: it is self-contained, whereas the
+        # "combined" static archive that some distributions (Ubuntu) ship
+        # leaves out glslang and SPIRV-Tools and does not link on its own.
+        find_library(SHADERC_LIB NAMES shaderc_shared shaderc shaderc_combined)
+        find_path(SHADERC_INCLUDE shaderc/shaderc.hpp)
+
+        if(Vulkan_FOUND AND SHADERC_LIB AND SHADERC_INCLUDE)
+            # Only use a shaderc that actually links
+            include(CheckCXXSourceCompiles)
+            find_package(Threads REQUIRED)
+            set(CMAKE_REQUIRED_INCLUDES ${SHADERC_INCLUDE})
+            set(CMAKE_REQUIRED_LIBRARIES ${SHADERC_LIB} Threads::Threads)
+            check_cxx_source_compiles("
+                #include <shaderc/shaderc.hpp>
+                int main() { shaderc::Compiler compiler; return compiler.IsValid() ? 0 : 1; }
+                " D3D_SHADERC_LINKS)
+            unset(CMAKE_REQUIRED_INCLUDES)
+            unset(CMAKE_REQUIRED_LIBRARIES)
+
+            if(D3D_SHADERC_LINKS)
+                set(D3D_USE_VULKAN ON)
+            endif()
+        endif()
+    endif()
+
+    if(D3D_USE_VULKAN)
+        message(STATUS "GPU backend: Vulkan (${Vulkan_LIBRARIES}; shaderc: ${SHADERC_LIB})")
+        set(Rhi_SOURCES
+            ${D3dLib_DIR}/Rhi/VulkanDevice.cpp
+        )
+    else()
+        message(STATUS "GPU backend: none (Vulkan and shaderc development files were not both found); using NullDevice")
+        set(Rhi_SOURCES
+            ${D3dLib_DIR}/Rhi/NullDevice.cpp
+        )
+    endif()
 endif()
 set(Global_SOURCES
     ${D3dLib_DIR}/Global/ViewerContext.cpp
@@ -96,6 +134,13 @@ if(APPLE)
         "-framework Foundation"
         "-framework CoreGraphics"
     )
+endif()
+
+if(D3D_USE_VULKAN)
+    # PUBLIC so that everything linking D3dLib can tell the backend is there
+    target_compile_definitions(D3dLib PUBLIC DIRECT5D_HAS_VULKAN)
+    target_include_directories(D3dLib PRIVATE ${SHADERC_INCLUDE})
+    target_link_libraries(D3dLib PUBLIC Vulkan::Vulkan ${SHADERC_LIB})
 endif()
 
 # Set compile options

@@ -10,10 +10,10 @@
 // Headless smoke test of the platform's real GPU backend.
 //
 // Unlike the rest of the suite this draws with the device that
-// createDefaultGpuDevice() returns (Direct3D 11 on Windows, Metal on macOS)
-// and the shipped shader sources. There is no window: the viewer is given a
-// null native handle, renders into its offscreen targets, and the frame is
-// read back and inspected.
+// createDefaultGpuDevice() returns (Direct3D 11 on Windows, Metal on macOS,
+// Vulkan on Linux) and the shipped shader sources. There is no window: the
+// viewer is given a null native handle, renders into its offscreen targets,
+// and the frame is read back and inspected.
 //
 // A platform without a usable device (NullDevice, or a machine with no GPU
 // and no software rasterizer) skips the test rather than failing it.
