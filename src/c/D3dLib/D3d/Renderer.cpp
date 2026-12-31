@@ -1096,11 +1096,11 @@ void Renderer::renderScaleValue(TargetChains chain, const Camera* camera)
 		// TODO: Can make generalized utf-8 char if we use the a more general atlas bake
 		char buff[36];
 		if( closestUnits >= 1.0f )
-			sprintf(buff, "%.0f%cm", closestUnits, 'u');
+			snprintf(buff, sizeof(buff), "%.0f%cm", closestUnits, 'u');
 		else if( closestUnits >= 0.1f)
-			sprintf(buff, "%.1f%cm", closestUnits, 'u');
+			snprintf(buff, sizeof(buff), "%.1f%cm", closestUnits, 'u');
 		else
-			sprintf(buff, "%.2f%cm", closestUnits, 'u');
+			snprintf(buff, sizeof(buff), "%.2f%cm", closestUnits, 'u');
 
 		Vec<int> textPos(viewSize.x-110, viewSize.y-5,0);
 		textRenderer->drawString(buff, textPos);
@@ -1118,7 +1118,7 @@ void Renderer::renderScaleValue(TargetChains chain, const Camera* camera)
 void Renderer::renderFrameNum(TargetChains chain)
 {
 	char buff[36];
-	sprintf(buff, "Frame:%d", currentFrame+1);
+	snprintf(buff, sizeof(buff), "Frame:%d", currentFrame+1);
 
 	const Vec<int>& viewSize = getViewportSize(chain);
 	//const Vec<int>& viewSize = viewportSize[chain];
@@ -1174,38 +1174,38 @@ void Renderer::renderFPS(TargetChains chain)
 	char buff[36];
 	double fps = (avgFrame > 0.0) ? (1000.0 / avgFrame) : 0.0;
 	if (fps < 0.1)
-		sprintf(buff, "FPS:%0.3f", fps);
+		snprintf(buff, sizeof(buff), "FPS:%0.3f", fps);
 	else if (fps < 1.0)
-		sprintf(buff, "FPS:%0.2f", fps);
+		snprintf(buff, sizeof(buff), "FPS:%0.2f", fps);
 	else if (fps < 10.0)
-		sprintf(buff, "FPS:%0.1f", fps);
+		snprintf(buff, sizeof(buff), "FPS:%0.1f", fps);
 	else
-		sprintf(buff, "FPS:%.0f", fps);
+		snprintf(buff, sizeof(buff), "FPS:%.0f", fps);
 
 	int charOffY = textRenderer->getFontHeight();
 	textRenderer->drawString(buff, Vec<int>(20,charOffY+5,0));
 
 	if(statsOn)
 	{
-		sprintf(buff, "Start:   %.3fms", avgStart);
+		snprintf(buff, sizeof(buff), "Start:   %.3fms", avgStart);
 		textRenderer->drawString(buff, Vec<int>(20, 2*charOffY+5, 0));
 
-		sprintf(buff, "Pre:     %.3fms", avgPre);
+		snprintf(buff, sizeof(buff), "Pre:     %.3fms", avgPre);
 		textRenderer->drawString(buff, Vec<int>(20, 3*charOffY+5, 0));
 
-		sprintf(buff, "Main:    %.3fms", avgMain);
+		snprintf(buff, sizeof(buff), "Main:    %.3fms", avgMain);
 		textRenderer->drawString(buff, Vec<int>(20, 4*charOffY+5, 0));
 
-		sprintf(buff, "Post:    %.3fms", avgPost);
+		snprintf(buff, sizeof(buff), "Post:    %.3fms", avgPost);
 		textRenderer->drawString(buff, Vec<int>(20, 5*charOffY+5, 0));
 
-		sprintf(buff, "Overlay: %.3fms", avgGdi);
+		snprintf(buff, sizeof(buff), "Overlay: %.3fms", avgGdi);
 		textRenderer->drawString(buff, Vec<int>(20, 6*charOffY+5, 0));
 
-		sprintf(buff, "Full:    %.3fms", avgFrame);
+		snprintf(buff, sizeof(buff), "Full:    %.3fms", avgFrame);
 		textRenderer->drawString(buff, Vec<int>(20, 7*charOffY+5, 0));
 
-		sprintf(buff, "Present: %.3fms", avgEnd);
+		snprintf(buff, sizeof(buff), "Present: %.3fms", avgEnd);
 		textRenderer->drawString(buff, Vec<int>(20, 8*charOffY+5, 0));
 	}
 }

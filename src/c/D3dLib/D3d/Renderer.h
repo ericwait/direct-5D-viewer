@@ -14,6 +14,7 @@
 
 #include <Eigen/Dense>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <vector>
@@ -86,13 +87,23 @@ public:
 	{
 		// The shaders use mul(rowVector, matrix), so each of these holds the
 		// TRANSPOSE of the column-vector transform (assign M.transpose()).
-		Eigen::Matrix4f worldTransform;
-		Eigen::Matrix4f viewTransform;
-		Eigen::Matrix4f projectionTransform;
-		Eigen::Vector4f depthPeelPlanes;
+		//
+		// The members are DontAlign on purpose. Eigen::Matrix4f is aligned to
+		// EIGEN_MAX_STATIC_ALIGN_BYTES, which is 32 on AVX targets and 64 on
+		// AVX-512 ones, and that would pad this struct past the 208 bytes the
+		// shaders expect.
+		Eigen::Matrix<float, 4, 4, Eigen::ColMajor | Eigen::DontAlign> worldTransform;
+		Eigen::Matrix<float, 4, 4, Eigen::ColMajor | Eigen::DontAlign> viewTransform;
+		Eigen::Matrix<float, 4, 4, Eigen::ColMajor | Eigen::DontAlign> projectionTransform;
+		Eigen::Matrix<float, 4, 1, Eigen::ColMajor | Eigen::DontAlign> depthPeelPlanes;
 	};
 	// Must match the VSConstantBuffer layout in the HLSL shaders byte-for-byte
 	static_assert(sizeof(VertexShaderConstBuffer) == 208);
+	static_assert(alignof(VertexShaderConstBuffer) == alignof(float));
+	static_assert(offsetof(VertexShaderConstBuffer, worldTransform) == 0);
+	static_assert(offsetof(VertexShaderConstBuffer, viewTransform) == 64);
+	static_assert(offsetof(VertexShaderConstBuffer, projectionTransform) == 128);
+	static_assert(offsetof(VertexShaderConstBuffer, depthPeelPlanes) == 192);
 
 	static const float cornerVolumeDist;
 

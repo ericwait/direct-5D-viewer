@@ -161,7 +161,7 @@ bool MessageLoadPolys::process(ViewerContext& ctx)
 		if ( frame < 0 )
 		{
 			char buff[128];
-			sprintf(buff, "Cannot add a polygon to a negative frame! Polygon:%d, Frame:%d", index, frame);
+			snprintf(buff, sizeof(buff), "Cannot add a polygon to a negative frame! Polygon:%d, Frame:%d", index, frame);
 			sendErrMessage(ctx, buff);
 
 			return false;
@@ -171,7 +171,7 @@ bool MessageLoadPolys::process(ViewerContext& ctx)
 		if ( oldNode )
 		{
 			char buff[128];
-			sprintf(buff, "Polygon index already exists! Polygon:%d", index);
+			snprintf(buff, sizeof(buff), "Polygon index already exists! Polygon:%d", index);
 			sendErrMessage(ctx, buff);
 
 			return false;
@@ -189,7 +189,7 @@ bool MessageLoadPolys::process(ViewerContext& ctx)
 		if ( frame >= ctx.renderer->getNumberOfFrames() )
 		{
 			char buff[128];
-			sprintf(buff, "Polygon frame: %d is greater than movie frames: %d!", frame, ctx.renderer->getNumberOfFrames());
+			snprintf(buff, sizeof(buff), "Polygon frame: %d is greater than movie frames: %d!", frame, ctx.renderer->getNumberOfFrames());
 			sendErrMessage(ctx, buff);
 
 			return false;

@@ -85,7 +85,7 @@ protected:
 		size_t size = number * sizeof(T);
 
 		char type[256];
-		sprintf(type, "%s[%zu]", typeid(T).name(), number);
+		snprintf(type, sizeof(type), "%s[%zu]", typeid(T).name(), number);
 
 		constMemory.resize(offset + size);
 		paramHash.emplace(name, Param(type,offset,size,desc));

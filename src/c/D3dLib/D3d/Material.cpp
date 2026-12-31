@@ -35,7 +35,7 @@ void Material::attachTexture(int slot, std::shared_ptr<Texture> texture)
 	if ( slot >= textures.size() )
 	{
 		char errBuf[256];
-		sprintf(errBuf, "Cannot attach to slot %d, only %zu slots are declared for this material", slot, textures.size());
+		snprintf(errBuf, sizeof(errBuf), "Cannot attach to slot %d, only %zu slots are declared for this material", slot, textures.size());
 
 		throw std::runtime_error(errBuf);
 	}
