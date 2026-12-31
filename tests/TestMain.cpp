@@ -9,8 +9,10 @@
 
 #include "TestFramework.h"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <crtdbg.h>
+#endif
 
 #include <atomic>
 #include <cstdio>
@@ -39,9 +41,11 @@ namespace
 	std::atomic<int> gCurrentFailures(0);
 	std::mutex gOutputMutex;
 
-	// Never block a headless run on a modal error/assert dialog.
+	// Never block a headless run on a modal error/assert dialog (those only
+	// exist on Windows; elsewhere there is nothing to turn off).
 	void disableErrorDialogs()
 	{
+#ifdef _WIN32
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 		_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 
@@ -50,6 +54,7 @@ namespace
 		_CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
 		_CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
 		_CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+#endif
 	}
 }
 

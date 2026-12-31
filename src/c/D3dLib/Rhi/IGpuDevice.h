@@ -42,10 +42,20 @@ public:
 	// Unbinds all pipeline state and submits any queued commands
 	virtual void flush() = 0;
 
+	// Backend metadata ////////////////////////////////////////////////////////
+
+	// Human-readable name of the graphics API behind this device
+	virtual const char* backendName() const = 0;
+
+	// File extension (with the dot) of the shader sources this device compiles.
+	// The renderer loads "<name><extension>" from its Shaders directory.
+	virtual const char* shaderExtension() const { return ".hlsl"; }
+
 	// Swap chains /////////////////////////////////////////////////////////////
 
 	// nativeWindowHandle is the platform's opaque window handle; null requests a
-	// windowless (composition) swap chain where the platform has one.
+	// windowless swap chain that renders offscreen (headless), which every real
+	// backend supports.
 	virtual GpuSwapChainHandle createSwapChain(void* nativeWindowHandle, uint32_t width, uint32_t height, GpuTextureFormat format) = 0;
 	virtual bool resizeSwapChain(GpuSwapChainHandle sc, uint32_t width, uint32_t height) = 0;
 
@@ -128,6 +138,6 @@ public:
 	virtual void drawIndexed(uint32_t indexCount) = 0;
 };
 
-// Creates the platform's default device (uninitialized), or null when the
-// platform has no backend.
+// Creates the platform's default device (uninitialized). A platform without a
+// GPU backend returns a device whose initialize() fails (see Rhi/NullDevice.h).
 std::unique_ptr<IGpuDevice> createDefaultGpuDevice();

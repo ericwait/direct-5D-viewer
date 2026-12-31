@@ -28,9 +28,9 @@ std::shared_ptr<MeshPrimitive> createPolygonMesh(ViewerContext& ctx, double* fac
 	{
 		Vec<unsigned int>& curFace = faces[i];
 
-		curFace.x = unsigned int(faceData[i]);
-		curFace.y = unsigned int(faceData[i + numFaces]);
-		curFace.z = unsigned int(faceData[i + 2 * numFaces]);
+		curFace.x = (unsigned int)(faceData[i]);
+		curFace.y = (unsigned int)(faceData[i + numFaces]);
+		curFace.z = (unsigned int)(faceData[i + 2 * numFaces]);
 
 		curFace = curFace - 1;
 	}

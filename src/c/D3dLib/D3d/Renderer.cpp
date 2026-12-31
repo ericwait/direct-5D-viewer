@@ -45,6 +45,35 @@
 const std::string SHADER_DIR = "Shaders";
 const float Renderer::cornerVolumeDist = 1.75f;
 
+namespace
+{
+	// A monospace TrueType font that ships with the operating system. When the
+	// file is missing the text atlas falls back to its built-in bitmap font, so
+	// this never has to succeed.
+	std::string defaultFontPath()
+	{
+#if defined(_WIN32)
+		return "C:/Windows/Fonts/consola.ttf";
+#elif defined(__APPLE__)
+		const char* const candidates[] = {
+			"/System/Library/Fonts/Menlo.ttc",
+			"/System/Library/Fonts/Monaco.ttf",
+			"/System/Library/Fonts/Supplemental/Courier New.ttf"};
+
+		for ( const char* candidate : candidates )
+		{
+			std::error_code ec;
+			if ( std::filesystem::exists(candidate, ec) )
+				return candidate;
+		}
+
+		return candidates[0];
+#else
+		return "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
+#endif
+	}
+}
+
 Renderer::Renderer(ViewerContext* ctx, std::unique_ptr<IGpuDevice> device)
 	: gpuDevice(std::move(device)), deviceReady(false), context(ctx)
 {
@@ -142,7 +171,7 @@ long Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWi
 	resetViewPort(TargetChains::Screen);
 
 	// Make sure this is initialized after fallback renderers and viewports
-	textRenderer = new TextRenderer(this, "C:/Windows/Fonts/consola.ttf", 20);
+	textRenderer = new TextRenderer(this, defaultFontPath(), 20);
 
 	setRendering(true);
 
@@ -174,6 +203,18 @@ bool Renderer::initDevice()
 
 	deviceReady = true;
 	return true;
+}
+
+std::string Renderer::getBackendName() const
+{
+	return gpuDevice ? std::string(gpuDevice->backendName()) : std::string();
+}
+
+std::string Renderer::getShaderPath(const std::string& shaderName) const
+{
+	const std::string extension = gpuDevice ? std::string(gpuDevice->shaderExtension()) : std::string(".hlsl");
+
+	return dllRoot + "/" + SHADER_DIR + "/" + shaderName + extension;
 }
 
 void Renderer::releaseDevice()
@@ -296,8 +337,6 @@ static std::filesystem::file_time_type getFileUpdateTime(const std::string& file
 int Renderer::registerVertexShader(const std::string& filename, const std::string& entrypoint,
 		VertexLayout layoutInfo, const std::map<std::string, std::string>& variables)
 {
-	std::string rootDir = getDllDir();
-
 	std::string paramStr = makeVariableString(variables);
 
 	std::string shaderLookupName = filename + ":" + entrypoint + "_" + layoutInfo.getName() + ":" + paramStr;
@@ -306,7 +345,7 @@ int Renderer::registerVertexShader(const std::string& filename, const std::strin
 		return vertexShaderMap[shaderLookupName];
 	}
 
-	std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + filename + ".hlsl";
+	std::string shaderPath = getShaderPath(filename);
 
 	// Add a new shader entry regardless of error state (build error entry by default)
 	int entryIdx = (int)vertexShaderRegistry.size();
@@ -339,8 +378,6 @@ int Renderer::registerVertexShader(const std::string& filename, const std::strin
 
 int Renderer::registerPixelShader(const std::string& filename, const std::string& entrypoint, const std::map<std::string, std::string>& variables)
 {
-	std::string rootDir = getDllDir();
-
 	std::string paramStr = makeVariableString(variables);
 
 	std::string shaderLookupName = filename + ":" + entrypoint + ":" + paramStr;
@@ -349,7 +386,7 @@ int Renderer::registerPixelShader(const std::string& filename, const std::string
 		return pixelShaderMap[shaderLookupName];
 	}
 
-	std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + filename + ".hlsl";
+	std::string shaderPath = getShaderPath(filename);
 
 	// Add a new shader entry regardless of error state (build error entry by default)
 	int entryIdx = (int)pixelShaderRegistry.size();
@@ -382,8 +419,6 @@ int Renderer::registerPixelShader(const std::string& filename, const std::string
 
 void Renderer::initFallbackShaders()
 {
-	std::string rootDir = getDllDir();
-
 	if ( !vertexShaderRegistry.empty() )
 		clearVertexShaderList();
 
@@ -394,7 +429,7 @@ void Renderer::initFallbackShaders()
 	std::map<std::string, std::string> emptyVar;
 
 	std::string vertexFuncPrefix = "FallbackVS";
-	std::string shaderPath = rootDir + "/" + SHADER_DIR + "/Fallback.hlsl";
+	std::string shaderPath = getShaderPath("Fallback");
 
 	for ( const auto& it : VertexLayout::layoutInfo )
 	{
@@ -432,14 +467,12 @@ void Renderer::initFallbackShaders()
 
 int Renderer::updateRegisteredShaders()
 {
-	std::string rootDir = getDllDir();
-
 	int updatedShaders = 0;
 
 	// Check for updated file times in vertex shader files
 	for ( int i = 0; i < vertexShaderRegistry.size(); ++i )
 	{
-		std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + vertexShaderRegistry[i].filename + ".hlsl";
+		std::string shaderPath = getShaderPath(vertexShaderRegistry[i].filename);
 		const std::filesystem::file_time_type updateTime = getFileUpdateTime(shaderPath);
 
 		if ( vertexShaderRegistry[i].update >= updateTime )
@@ -454,7 +487,7 @@ int Renderer::updateRegisteredShaders()
 	// Check for updated file times in pixel shader files
 	for ( int i = 0; i < pixelShaderRegistry.size(); ++i )
 	{
-		std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + pixelShaderRegistry[i].filename + ".hlsl";
+		std::string shaderPath = getShaderPath(pixelShaderRegistry[i].filename);
 		const std::filesystem::file_time_type updateTime = getFileUpdateTime(shaderPath);
 
 		if ( pixelShaderRegistry[i].update >= updateTime )
@@ -473,8 +506,7 @@ void Renderer::updateVertexShader(int entryIdx)
 {
 	VertexShaderEntry& vsEntry = vertexShaderRegistry[entryIdx];
 
-	std::string rootDir = getDllDir();
-	std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + vsEntry.filename + ".hlsl";
+	std::string shaderPath = getShaderPath(vsEntry.filename);
 
 	bool error = vsEntry.error;
 
@@ -504,8 +536,7 @@ void Renderer::updatePixelShader(int entryIdx)
 {
 	PixelShaderEntry& psEntry = pixelShaderRegistry[entryIdx];
 
-	std::string rootDir = getDllDir();
-	std::string shaderPath = rootDir + "/" + SHADER_DIR + "/" + psEntry.filename + ".hlsl";
+	std::string shaderPath = getShaderPath(psEntry.filename);
 
 	bool error = psEntry.error;
 
@@ -1455,7 +1486,7 @@ long Renderer::captureWindow(std::string* filenameOut)
 
 	++captureCounter;
 
-	std::snprintf(capturePath, sizeof(capturePath), "%s\\%s_%05d.png", captureFilePath.c_str(), captureFileName.c_str(), captureCounter);
+	std::snprintf(capturePath, sizeof(capturePath), "%s/%s_%05d.png", captureFilePath.c_str(), captureFileName.c_str(), captureCounter);
 
 	if (filenameOut!=NULL)
 		*filenameOut = capturePath;

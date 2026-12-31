@@ -4,6 +4,7 @@
 #include "Rhi/GpuTypes.h"
 #include "stb_truetype.h"
 
+#include <string>
 #include <vector>
 
 class Texture
@@ -67,7 +68,11 @@ public:
 
 private:
 	bool computeAtlasSize(int numChars, Vec<int> charBox);
+	// Bakes the atlas from a TrueType font file, or from the built-in bitmap
+	// font when that file cannot be used. Returns the number of baked characters.
 	size_t bakeTextAtlas(const std::string& fontFace, int textHeightPx, int charStart, int charCount);
+	bool bakeTrueTypeAtlas(const std::string& fontFace, int textHeightPx, int charStart, int charCount);
+	bool bakeBuiltinAtlas(int textHeightPx, int charStart, int charCount);
 
 	// Total texture dimensions in pixels
 	Vec<size_t> atlasDims;

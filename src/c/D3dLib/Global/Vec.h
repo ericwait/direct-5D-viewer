@@ -12,6 +12,8 @@
 
 #include "Global/Defines.h"
 
+#include <cmath>
+#include <cstddef>
 #include <type_traits>
 #include <stdexcept>
 

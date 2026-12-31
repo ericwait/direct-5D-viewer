@@ -40,6 +40,9 @@ public:
 	bool initialize(std::string& errorOut) override;
 	void flush() override;
 
+	const char* backendName() const override { return "DirectX 11"; }
+	const char* shaderExtension() const override { return ".hlsl"; }
+
 	GpuSwapChainHandle createSwapChain(void* nativeWindowHandle, uint32_t width, uint32_t height, GpuTextureFormat format) override;
 	bool resizeSwapChain(GpuSwapChainHandle sc, uint32_t width, uint32_t height) override;
 	GpuRenderTargetHandle getSwapChainRenderTarget(GpuSwapChainHandle sc) override;
@@ -96,7 +99,8 @@ private:
 	{
 		ID3D11RenderTargetView* view = nullptr;
 
-		// Readback targets only: the rendered surface and its CPU-readable copy
+		// The rendered surface of a readback target or an offscreen swap chain,
+		// and (readback targets only) its CPU-readable copy
 		ID3D11Texture2D* renderSurface = nullptr;
 		ID3D11Texture2D* stagingSurface = nullptr;
 
@@ -110,6 +114,8 @@ private:
 
 	struct SwapChainEntry
 	{
+		// Null for an offscreen (headless) swap chain, which renders into a plain
+		// texture owned by its render target entry and never presents
 		IDXGISwapChain1* swapChain = nullptr;
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		GpuRenderTargetHandle renderTarget;
@@ -125,6 +131,7 @@ private:
 
 	bool createBlendState();
 	ID3D11RenderTargetView* createBackBufferView(IDXGISwapChain1* swapChain);
+	bool createOffscreenSurface(uint32_t width, uint32_t height, DXGI_FORMAT format, ID3D11Texture2D** surfaceOut, ID3D11RenderTargetView** viewOut);
 	static void releaseRenderTarget(RenderTargetEntry& entry);
 	void releaseAll();
 

@@ -1,4 +1,5 @@
 #include "Global/Defines.h"
+#include "Global/WidgetData.h"
 
 double arrowFaces[] =
 {

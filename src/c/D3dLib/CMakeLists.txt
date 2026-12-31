@@ -13,10 +13,25 @@ set(D3dLib_SOURCES
     ${D3dLib_DIR}/D3d/VertexLayouts.cpp
     ${D3dLib_DIR}/D3d/VolumeInfo.cpp
 )
-# The render hardware interface: the only sources that touch a graphics API
-set(Rhi_SOURCES
-    ${D3dLib_DIR}/Rhi/Dx11Device.cpp
-)
+# The render hardware interface: the only sources that touch a graphics API.
+# Exactly one backend is compiled in, and it defines createDefaultGpuDevice().
+if(WIN32)
+    set(Rhi_SOURCES
+        ${D3dLib_DIR}/Rhi/Dx11Device.cpp
+    )
+elseif(APPLE)
+    set(Rhi_SOURCES
+        ${D3dLib_DIR}/Rhi/MetalDevice.mm
+    )
+    set_source_files_properties(${D3dLib_DIR}/Rhi/MetalDevice.mm PROPERTIES
+        COMPILE_FLAGS "-fobjc-arc"
+    )
+else()
+    # No GPU backend yet (Stage 3 adds VulkanDevice on Linux)
+    set(Rhi_SOURCES
+        ${D3dLib_DIR}/Rhi/NullDevice.cpp
+    )
+endif()
 set(Global_SOURCES
     ${D3dLib_DIR}/Global/ViewerContext.cpp
     ${D3dLib_DIR}/Global/WidgetData.cpp
@@ -63,9 +78,25 @@ target_include_directories(D3dLib PUBLIC
     ${Thirdparty_DIR}
 )
 
-# Link necessary libraries. The GPU backend names its own system libraries
-# (see Rhi/), so none are listed here.
-target_link_libraries(D3dLib Eigen3::Eigen)
+# Needed to link the static library into shared ones (e.g. Python extension
+# modules) on macOS and Linux
+set_target_properties(D3dLib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Link necessary libraries. On Windows the GPU backend names its own system
+# libraries (see Rhi/Dx11Device.cpp), so none are listed here.
+find_package(Threads REQUIRED)
+target_link_libraries(D3dLib PUBLIC Eigen3::Eigen Threads::Threads)
+
+if(APPLE)
+    # CoreGraphics must be loaded for MTLCreateSystemDefaultDevice() to find a
+    # device in a plain command-line process
+    target_link_libraries(D3dLib PUBLIC
+        "-framework Metal"
+        "-framework QuartzCore"
+        "-framework Foundation"
+        "-framework CoreGraphics"
+    )
+endif()
 
 # Set compile options
 target_compile_definitions(D3dLib PRIVATE

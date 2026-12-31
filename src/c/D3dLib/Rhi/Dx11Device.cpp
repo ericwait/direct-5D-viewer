@@ -162,13 +162,21 @@ bool Dx11Device::initialize(std::string& errorOut)
 	const D3D_DRIVER_TYPE driverTypes[] = {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_DRIVER_TYPE_REFERENCE};
 	const D3D_FEATURE_LEVEL featureLevels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
 
-	for ( D3D_DRIVER_TYPE driverType : driverTypes )
-	{
-		hr = D3D11CreateDevice(nullptr, driverType, nullptr, createDeviceFlags, featureLevels, ARRAYSIZE(featureLevels),
-			D3D11_SDK_VERSION, &device, &featureLevel, &context);
+	// The debug layer is an optional Windows component: when it is not installed
+	// device creation fails outright, so try once more without it.
+	const UINT flagAttempts[] = {createDeviceFlags, 0};
+	const size_t numFlagAttempts = (createDeviceFlags != 0) ? 2 : 1;
 
-		if ( SUCCEEDED(hr) )
-			break;
+	for ( size_t attempt = 0; attempt < numFlagAttempts && FAILED(hr); ++attempt )
+	{
+		for ( D3D_DRIVER_TYPE driverType : driverTypes )
+		{
+			hr = D3D11CreateDevice(nullptr, driverType, nullptr, flagAttempts[attempt], featureLevels, ARRAYSIZE(featureLevels),
+				D3D11_SDK_VERSION, &device, &featureLevel, &context);
+
+			if ( SUCCEEDED(hr) )
+				break;
+		}
 	}
 
 	if ( FAILED(hr) )
@@ -346,6 +354,46 @@ ID3D11RenderTargetView* Dx11Device::createBackBufferView(IDXGISwapChain1* swapCh
 	return view;
 }
 
+// A plain render-target texture standing in for a swap chain's back buffer
+bool Dx11Device::createOffscreenSurface(uint32_t width, uint32_t height, DXGI_FORMAT format, ID3D11Texture2D** surfaceOut, ID3D11RenderTargetView** viewOut)
+{
+	D3D11_TEXTURE2D_DESC desc;
+	ZeroMemory(&desc, sizeof(desc));
+	desc.Format = format;
+	desc.Width = (width > 0) ? width : 1;
+	desc.Height = (height > 0) ? height : 1;
+	desc.MipLevels = 1;
+	desc.ArraySize = 1;
+	desc.SampleDesc.Count = 1;
+	desc.SampleDesc.Quality = 0;
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+	desc.CPUAccessFlags = 0;
+	desc.MiscFlags = 0;
+
+	ID3D11Texture2D* surface = nullptr;
+	HRESULT hr = device->CreateTexture2D(&desc, nullptr, &surface);
+	if ( FAILED(hr) )
+	{
+		logFailure("CreateTexture2D (offscreen swap chain)", hr);
+		return false;
+	}
+
+	ID3D11RenderTargetView* view = nullptr;
+	hr = device->CreateRenderTargetView(surface, nullptr, &view);
+	if ( FAILED(hr) )
+	{
+		logFailure("CreateRenderTargetView (offscreen swap chain)", hr);
+		safeRelease(surface);
+		return false;
+	}
+
+	*surfaceOut = surface;
+	*viewOut = view;
+
+	return true;
+}
+
 GpuSwapChainHandle Dx11Device::createSwapChain(void* nativeWindowHandle, uint32_t width, uint32_t height, GpuTextureFormat format)
 {
 	if ( device == nullptr || factory == nullptr )
@@ -381,25 +429,41 @@ GpuSwapChainHandle Dx11Device::createSwapChain(void* nativeWindowHandle, uint32_
 		// TODO: We may not need mode-switch capability
 		swapDesc.Flags = swapChainFlags;
 		hr = factory->CreateSwapChainForHwnd(device, hWnd, &swapDesc, nullptr, nullptr, &swapChain);
-		if ( FAILED(hr) )
+		if ( FAILED(hr) || swapChain == nullptr )
+		{
 			logFailure("CreateSwapChainForHwnd", hr);
+			safeRelease(swapChain);
+			return GpuSwapChainHandle();
+		}
 	}
 	else
 	{
+		// Windowless: a composition swap chain where the system provides one.
+		// Failing here is not an error; the offscreen fallback below takes over.
 		hr = factory->CreateSwapChainForComposition(device, &swapDesc, nullptr, &swapChain);
 		if ( FAILED(hr) )
-			logFailure("CreateSwapChainForComposition", hr);
+			safeRelease(swapChain);
 	}
 
-	if ( FAILED(hr) || swapChain == nullptr )
-		return GpuSwapChainHandle();
-
 	RenderTargetEntry target;
-	target.view = createBackBufferView(swapChain);
-	if ( target.view == nullptr )
+	if ( swapChain != nullptr )
 	{
-		safeRelease(swapChain);
-		return GpuSwapChainHandle();
+		target.view = createBackBufferView(swapChain);
+		if ( target.view == nullptr )
+		{
+			safeRelease(swapChain);
+
+			// A window's swap chain has no stand-in
+			if ( hWnd != nullptr )
+				return GpuSwapChainHandle();
+		}
+	}
+
+	if ( swapChain == nullptr )
+	{
+		// Headless fallback: render into an offscreen texture that is never presented
+		if ( !createOffscreenSurface(width, height, swapDesc.Format, &target.renderSurface, &target.view) )
+			return GpuSwapChainHandle();
 	}
 
 	target.width = width;
@@ -433,6 +497,29 @@ bool Dx11Device::resizeSwapChain(GpuSwapChainHandle sc, uint32_t width, uint32_t
 
 	RenderTargetEntry& target = rtIt->second;
 
+	if ( entry.swapChain == nullptr )
+	{
+		// Offscreen swap chain: build the replacement first so that a failure
+		// leaves the old surface in place
+		ID3D11Texture2D* newSurface = nullptr;
+		ID3D11RenderTargetView* newView = nullptr;
+		if ( !createOffscreenSurface(width, height, entry.format, &newSurface, &newView) )
+			return false;
+
+		// The old view may still be bound as the output target
+		context->OMSetRenderTargets(0, nullptr, nullptr);
+
+		safeRelease(target.view);
+		safeRelease(target.renderSurface);
+
+		target.renderSurface = newSurface;
+		target.view = newView;
+		target.width = width;
+		target.height = height;
+
+		return true;
+	}
+
 	// Release all direct and indirect references to the back buffers; the resize fails otherwise
 	safeRelease(target.view);
 
@@ -464,6 +551,10 @@ void Dx11Device::presentSwapChain(GpuSwapChainHandle sc, uint32_t syncInterval)
 {
 	auto it = swapChains.find(sc.id);
 	if ( it == swapChains.end() )
+		return;
+
+	// An offscreen swap chain has nothing to present to
+	if ( it->second.swapChain == nullptr )
 		return;
 
 	it->second.swapChain->Present(syncInterval, 0);
@@ -1325,16 +1416,6 @@ void Dx11Device::drawIndexed(uint32_t indexCount)
 std::unique_ptr<IGpuDevice> createDefaultGpuDevice()
 {
 	return std::make_unique<Dx11Device>();
-}
-
-#else // !_WIN32
-
-#include "Rhi/IGpuDevice.h"
-
-// No backend exists for this platform yet
-std::unique_ptr<IGpuDevice> createDefaultGpuDevice()
-{
-	return nullptr;
 }
 
 #endif // _WIN32

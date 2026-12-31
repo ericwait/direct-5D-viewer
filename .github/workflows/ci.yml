@@ -8,8 +8,13 @@ on:
 
 jobs:
   build-and-test:
-    name: Build and test (Windows)
-    runs-on: windows-latest
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
 
     steps:
       - name: Checkout
@@ -18,8 +23,15 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DBUILD_TESTING=ON
 
+      # Windows (Direct3D 11) and macOS (Metal) also build the windowed viewer
       - name: Build
-        run: cmake --build build --config Release --target D3dLib StandaloneApp D3dLibTests -- /m
+        if: runner.os != 'Linux'
+        run: cmake --build build --config Release --target D3dLib D3dLibTests StandaloneApp --parallel
+
+      # Linux has no native window or GPU backend yet
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        run: cmake --build build --config Release --target D3dLib D3dLibTests --parallel
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure

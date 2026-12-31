@@ -33,6 +33,7 @@ class RenderFilter;
 class RenderTarget;
 class DepthTarget;
 class SwapChainTarget;
+class TextRenderer;
 class VolumeInfo;
 class ViewerContext;
 
@@ -112,13 +113,18 @@ public:
 // Class setup including getters and setters
 //////////////////////////////////////////////////////////////////////////
 	// nativeWindowHandle is the platform's opaque window handle (an HWND on
-	// Windows). Null creates a windowless composition swap chain.
+	// Windows, a CAMetalLayer* or NSView* on macOS). Null renders headless,
+	// into a windowless swap chain.
 	// Returns 0 on success and -1 on failure.
 	long init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle = nullptr);
 
 	// The GPU backend every render resource of this renderer lives on. Null
 	// until init() when no device was injected.
 	IGpuDevice* getDevice() const { return gpuDevice.get(); }
+
+	// Name of the graphics API in use (e.g. "DirectX 11", "Metal"); empty
+	// until a device exists.
+	std::string getBackendName() const;
 
 //Setters
 	void setRendering(bool rendering){isRendering = rendering;}
@@ -277,6 +283,9 @@ private:
 	// Reads a shader file and substitutes its $variables
 	std::string loadShaderSource(const std::string& filename, const std::map<std::string, std::string>& repVars);
 	void reportShaderError(const std::string& filename, const std::string& errText);
+	// Full path of a shader source for the device in use: its file extension
+	// selects the shading language (.hlsl, .metal, ...)
+	std::string getShaderPath(const std::string& shaderName) const;
 
 	// Renders the capture chain and reads it back as RGBA rows
 	bool captureWindowPixels(std::vector<uint8_t>& pixelsOut, Vec<size_t>& dims);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstddef>
+
 // Compiled in data for widget
 extern size_t numArrowFaces;
 extern size_t numArrowVerts;

@@ -23,6 +23,7 @@
 #include "D3d/MeshPrimitive.h"
 #include "D3d/Renderer.h"
 #include "D3d/SceneNode.h"
+#include "D3d/Texture.h"
 #include "D3d/VertexLayouts.h"
 #include "D3d/VolumeInfo.h"
 #include "Global/ViewerContext.h"
@@ -277,6 +278,8 @@ namespace
 			state->liveAtDeviceDestruction = state->liveHandles();
 			state->deviceDestroyed = true;
 		}
+
+		const char* backendName() const override { return "Mock"; }
 
 		bool initialize(std::string& errorOut) override
 		{
@@ -2375,5 +2378,284 @@ TEST_CASE(MaterialRhi, UnattachedTextureSlotsBindEmptyHandles)
 	CHECK(!draw->samplers[0]);
 	CHECK(!draw->samplers[1]);
 
+	CHECK_EQ(state.badHandleUses, 0);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Backend metadata and the built-in font
+//////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+	// A mock backend with its own shading language
+	class MockMetalLikeDevice : public MockGpuDevice
+	{
+	public:
+		using MockGpuDevice::MockGpuDevice;
+
+		const char* backendName() const override { return "MockMetal"; }
+		const char* shaderExtension() const override { return ".mockmetal"; }
+	};
+
+	// Newest texture the mock was asked to create
+	const MockTexture* lastTexture(const MockState& state)
+	{
+		return state.textures.empty() ? nullptr : &state.textures.rbegin()->second;
+	}
+
+	// The built-in bitmap font came out as a usable atlas
+	void checkBuiltinFontAtlas(const MockState& state, TextAtlasTexture& textAtlas, int textHeight)
+	{
+		const MockTexture* atlas = lastTexture(state);
+		REQUIRE(atlas != nullptr);
+		CHECK(atlas->format == GpuTextureFormat::R8Unorm);
+		CHECK_EQ(atlas->depth, uint32_t(0));
+		REQUIRE(atlas->width > 0);
+		REQUIRE(atlas->height > 0);
+		CHECK_EQ(atlas->rowPitch, atlas->width);
+		REQUIRE(atlas->data.size() == size_t(atlas->width) * atlas->height);
+
+		// Monochrome glyphs: some ink, and nothing but full or no coverage
+		size_t inkPixels = 0;
+		size_t grayPixels = 0;
+		for ( uint8_t texel : atlas->data )
+		{
+			inkPixels += (texel == 255) ? 1 : 0;
+			grayPixels += (texel != 0 && texel != 255) ? 1 : 0;
+		}
+		CHECK(inkPixels > 0);
+		CHECK_EQ(grayPixels, size_t(0));
+
+		// 8x8 glyphs magnified by a whole number to (at most) the text height
+		const float glyphPx = float(8 * std::max(1, textHeight / 8));
+
+		// Every printable character has a quad that lies inside the atlas and
+		// advances the cursor by one (monospace) cell
+		for ( int c = 33; c <= 126; ++c )
+		{
+			Vec<float> cursor(100.0f, 50.0f, 0.0f);
+			Vec<float> pos[4];
+			Vec<float> uv[4];
+			REQUIRE(textAtlas.getCharQuad(c, cursor, pos, uv));
+
+			CHECK_NEAR(cursor.x, 100.0f + glyphPx, 1e-4);
+			CHECK_NEAR(cursor.y, 50.0f, 1e-4);
+
+			// Quad corners: top-left, bottom-left, bottom-right, top-right
+			CHECK_NEAR(pos[2].x - pos[0].x, glyphPx, 1e-4);
+			CHECK_NEAR(pos[2].y - pos[0].y, glyphPx, 1e-4);
+			CHECK_NEAR(pos[0].x, 100.0f, 1e-4);
+			CHECK(pos[0].y < 50.0f);		// rises above the baseline
+			CHECK(pos[2].y >= 50.0f);		// and reaches (or dips below) it
+
+			CHECK(uv[0].x >= 0.0f && uv[0].y >= 0.0f);
+			CHECK(uv[2].x <= 1.0f && uv[2].y <= 1.0f);
+			CHECK(uv[2].x > uv[0].x);
+			CHECK(uv[2].y > uv[0].y);
+
+			// The quad maps onto exactly glyphPx x glyphPx texels
+			CHECK_NEAR((uv[2].x - uv[0].x) * atlas->width, glyphPx, 1e-3);
+			CHECK_NEAR((uv[2].y - uv[0].y) * atlas->height, glyphPx, 1e-3);
+		}
+
+		// 'A' is not blank: its texels hold ink
+		{
+			Vec<float> cursor(0.0f, 0.0f, 0.0f);
+			Vec<float> pos[4];
+			Vec<float> uv[4];
+			REQUIRE(textAtlas.getCharQuad('A', cursor, pos, uv));
+
+			const size_t x0 = size_t(uv[0].x * atlas->width + 0.5f);
+			const size_t y0 = size_t(uv[0].y * atlas->height + 0.5f);
+			const size_t x1 = size_t(uv[2].x * atlas->width + 0.5f);
+			const size_t y1 = size_t(uv[2].y * atlas->height + 0.5f);
+			REQUIRE(x1 <= atlas->width);
+			REQUIRE(y1 <= atlas->height);
+
+			size_t glyphInk = 0;
+			for ( size_t y = y0; y < y1; ++y )
+			{
+				for ( size_t x = x0; x < x1; ++x )
+					glyphInk += (atlas->data[y * atlas->width + x] != 0) ? 1 : 0;
+			}
+			CHECK(glyphInk > 0);
+		}
+
+		// Characters outside of the baked range have no quad
+		{
+			Vec<float> cursor(0.0f, 0.0f, 0.0f);
+			Vec<float> pos[4];
+			Vec<float> uv[4];
+			CHECK(!textAtlas.getCharQuad(' ', cursor, pos, uv));
+			CHECK(!textAtlas.getCharQuad(127, cursor, pos, uv));
+			CHECK_EQ(cursor.x, 0.0f);
+		}
+
+		// White space moves the cursor: a space advances, a newline starts a new line
+		{
+			Vec<float> cursor(10.0f, 20.0f, 0.0f);
+			CHECK(textAtlas.getWhitespaceOffset(' ', 10.0f, cursor));
+			CHECK(cursor.x > 10.0f);
+			CHECK_EQ(cursor.y, 20.0f);
+
+			CHECK(textAtlas.getWhitespaceOffset('\n', 10.0f, cursor));
+			CHECK_EQ(cursor.x, 10.0f);
+			CHECK(cursor.y > 20.0f);
+
+			CHECK(!textAtlas.getWhitespaceOffset('A', 10.0f, cursor));
+		}
+	}
+}
+
+TEST_CASE(RendererRhi, ReportsTheBackendNameOfItsDevice)
+{
+	ShaderDir shaders;
+	std::shared_ptr<MockState> state = std::make_shared<MockState>();
+
+	Renderer renderer(nullptr, std::make_unique<MockGpuDevice>(state));
+	CHECK_EQ(renderer.getBackendName(), std::string("Mock"));
+	CHECK_EQ(std::string(renderer.getDevice()->shaderExtension()), std::string(".hlsl"));
+
+	REQUIRE(renderer.init(shaders.path(), testViewport) == 0);
+	CHECK_EQ(renderer.getBackendName(), std::string("Mock"));
+
+	// No device, no name (the platform default is only created by init())
+	Renderer deviceless;
+	CHECK_EQ(deviceless.getBackendName(), std::string());
+}
+
+TEST_CASE(ShaderRegistry, ShadersAreLoadedWithTheDeviceShaderExtension)
+{
+	ShaderDir shaders;
+	std::shared_ptr<MockState> state = std::make_shared<MockState>();
+
+	// The same shader names, in the device's own shading language
+	const std::filesystem::path shaderDir = std::filesystem::path(shaders.path()) / "Shaders";
+	auto writeSource = [&shaderDir](const std::string& fileName, const std::string& text)
+	{
+		std::ofstream file(shaderDir / fileName, std::ios::binary | std::ios::trunc);
+		file << text;
+	};
+
+	for ( const char* name : {"Fallback", "StaticColorShader", "TextShader", "ViewAlignedVS", "ViewAlignedVolumePS"} )
+		writeSource(std::string(name) + ".mockmetal", std::string("// mockmetal ") + name + "\n");
+
+	Renderer renderer(nullptr, std::make_unique<MockMetalLikeDevice>(state));
+	REQUIRE(renderer.init(shaders.path(), testViewport) == 0);
+	CHECK_EQ(renderer.getBackendName(), std::string("MockMetal"));
+
+	// Nothing was read from the .hlsl files sitting next to them
+	REQUIRE(state->vertexShaders.size() > 0);
+	for ( const auto& it : state->vertexShaders )
+	{
+		const bool isText = (it.second.entryPoint == "TextQuadVS_PTCC");
+		CHECK_EQ(it.second.source, std::string(isText ? "// mockmetal TextShader\n" : "// mockmetal Fallback\n"));
+	}
+
+	REQUIRE(state->pixelShaders.size() > 0);
+	for ( const auto& it : state->pixelShaders )
+	{
+		const bool isText = (it.second.entryPoint == "TextQuadPS");
+		CHECK_EQ(it.second.source, std::string(isText ? "// mockmetal TextShader\n" : "// mockmetal Fallback\n"));
+	}
+
+	// Hot reload watches the same files
+	const int polyVs = renderer.registerVertexShader("StaticColorShader", "StaticColorVS_PNC", VertexLayout(VertexLayout::Types::PNC));
+	CHECK(polyVs >= 0);
+	CHECK_EQ(renderer.updateRegisteredShaders(), 0);
+
+	const std::filesystem::path edited = shaderDir / "StaticColorShader.mockmetal";
+	writeSource("StaticColorShader.mockmetal", "// mockmetal edited\n");
+	std::filesystem::last_write_time(edited, std::filesystem::last_write_time(edited) + std::chrono::seconds(30));
+	CHECK(renderer.updateRegisteredShaders() != 0);
+
+	bool foundEdited = false;
+	for ( const auto& it : state->vertexShaders )
+		foundEdited = foundEdited || (it.second.entryPoint == "StaticColorVS_PNC" && it.second.source == "// mockmetal edited\n");
+	CHECK(foundEdited);
+
+	// Editing the .hlsl twin changes nothing for this device
+	shaders.touchShader("StaticColorShader");
+	shaders.touchShader("Fallback");
+	CHECK_EQ(renderer.updateRegisteredShaders(), 0);
+
+	CHECK_EQ(state->badHandleUses, 0);
+}
+
+TEST_CASE(TextAtlas, MissingFontFallsBackToTheBuiltinBitmapFont)
+{
+	RendererFixture fixture;
+	MockState& state = *fixture.state;
+
+	const size_t texturesBefore = state.textures.size();
+	const size_t samplersBefore = state.samplers.size();
+	{
+		// No such file: the atlas must still come up, from the built-in font
+		const int textHeight = 20;
+		TextAtlasTexture textAtlas(fixture.renderer.get(), "__nonexistent_font__.ttf", textHeight, 33, 127 - 33);
+
+		CHECK_EQ(state.textures.size(), texturesBefore + 1);
+		CHECK_EQ(state.samplers.size(), samplersBefore + 1);
+		// The GPU handles are reachable through the Texture interface materials use
+		Texture& asTexture = textAtlas;
+		CHECK(bool(asTexture.getTexture()));
+		CHECK(bool(asTexture.getSampler()));
+
+		checkBuiltinFontAtlas(state, textAtlas, textHeight);
+	}
+
+	// The atlas gave back its texture and sampler
+	CHECK_EQ(state.textures.size(), texturesBefore);
+	CHECK_EQ(state.samplers.size(), samplersBefore);
+	CHECK_EQ(state.badDestroys, 0);
+}
+
+TEST_CASE(TextAtlas, UnusableFontFilesAndOddSizesFallBackToo)
+{
+	RendererFixture fixture;
+	MockState& state = *fixture.state;
+
+	// A file that exists but is not a font
+	const std::filesystem::path bogusFont = std::filesystem::path(fixture.shaders.path()) / "not_a_font.ttf";
+	{
+		std::ofstream file(bogusFont, std::ios::binary | std::ios::trunc);
+		file << "This is definitely not a TrueType font, just some text that is long enough to be read as a header.";
+	}
+
+	{
+		TextAtlasTexture textAtlas(fixture.renderer.get(), bogusFont.string(), 20, 33, 127 - 33);
+		checkBuiltinFontAtlas(state, textAtlas, 20);
+	}
+
+	// An empty path, and text heights that are not a multiple of the glyph size
+	for ( int textHeight : {1, 8, 13, 16, 33} )
+	{
+		TextAtlasTexture textAtlas(fixture.renderer.get(), "", textHeight, 33, 127 - 33);
+		checkBuiltinFontAtlas(state, textAtlas, textHeight);
+	}
+
+	CHECK_EQ(state.badDestroys, 0);
+	CHECK_EQ(state.badHandleUses, 0);
+}
+
+TEST_CASE(TextAtlas, RendererInitNeverNeedsASystemFont)
+{
+	// Whatever fonts this machine has (CI images often have none), the text
+	// overlay comes up and draws.
+	ViewerFixture fixture;
+	MockState& state = *fixture.state;
+
+	REQUIRE(state.textures.size() == 1);
+	const MockTexture& atlas = state.textures.begin()->second;
+	CHECK(atlas.width > 0);
+	CHECK(atlas.height > 0);
+
+	size_t inkPixels = 0;
+	for ( uint8_t texel : atlas.data )
+		inkPixels += (texel != 0) ? 1 : 0;
+	CHECK(inkPixels > 0);
+
+	fixture.renderer()->renderAll(TargetChains::Screen);
+	CHECK(state.findDraw("TextQuadVS_PTCC") != nullptr);
 	CHECK_EQ(state.badHandleUses, 0);
 }
