@@ -1,33 +1,27 @@
 #include "D3d/DepthTarget.h"
+#include "Rhi/IGpuDevice.h"
+
+#include "Global/ErrorMsg.h"
 
 RenderDepthTarget::RenderDepthTarget(Renderer* renderer, size_t width, size_t height)
-	: renderer(renderer), dims(Vec<size_t>(width,height,1)), depthTarget(NULL)
+	: renderer(renderer), dims(Vec<size_t>(width,height,1))
 {
-	initDepthTarget();	
+	initDepthTarget();
 }
 
 void RenderDepthTarget::initDepthTarget()
 {
-	D3D11_TEXTURE2D_DESC desc;
+	depthTarget = renderer->getDevice()->createDepthTarget((uint32_t)dims.x, (uint32_t)dims.y);
+	if ( !depthTarget )
+		sendErrMessage(renderer->getContext(), "Unable to create depth target!");
+}
 
-	desc.Format = DXGI_FORMAT_D32_FLOAT;
-	desc.Width = dims.x;
-	desc.Height = dims.y;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
+void RenderDepthTarget::releaseDepthTarget()
+{
+	if ( depthTarget )
+		renderer->getDevice()->destroyDepthTarget(depthTarget);
 
-	desc.MipLevels = 1;
-	desc.ArraySize = 1;
-	desc.SampleDesc.Count = 1;
-	desc.SampleDesc.Quality = 0;
-
-	ID3D11Texture2D* depthTexture = renderer->createTexture2D(&desc, NULL);
-
-	depthTarget = renderer->createDepthTargetView(depthTexture);
-
-	SAFE_RELEASE(depthTexture);
+	depthTarget = GpuDepthTargetHandle();
 }
 
 void RenderDepthTarget::resizeDepth(size_t width, size_t height)
@@ -38,11 +32,11 @@ void RenderDepthTarget::resizeDepth(size_t width, size_t height)
 
 	dims = newDims;
 
-	SAFE_RELEASE(depthTarget);
+	releaseDepthTarget();
 	initDepthTarget();
 }
 
 RenderDepthTarget::~RenderDepthTarget()
 {
-	SAFE_RELEASE(depthTarget);
+	releaseDepthTarget();
 }

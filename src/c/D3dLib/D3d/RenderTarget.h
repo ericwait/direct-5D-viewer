@@ -1,12 +1,15 @@
 #pragma once
 
 #include "D3d/Renderer.h"
-#include "D3d/Texture.h"
+#include "Rhi/GpuTypes.h"
+
+#include <cstdint>
+#include <vector>
 
 class RenderTarget
 {
 public:
-	virtual ID3D11RenderTargetView* getRenderTarget() = 0;
+	virtual GpuRenderTargetHandle getRenderTarget() = 0;
 	virtual void resizeTarget(size_t width, size_t height) = 0;
 
 	virtual ~RenderTarget(){}
@@ -16,27 +19,23 @@ public:
 class SwapChainTarget : public RenderTarget
 {
 public:
-	SwapChainTarget(Renderer* rendererIn, HWND hWnd, size_t width, size_t height);
+	// nativeWindowHandle is the platform's opaque window handle; null creates a
+	// windowless swap chain.
+	SwapChainTarget(Renderer* rendererIn, void* nativeWindowHandle, size_t width, size_t height);
 
-	virtual ID3D11RenderTargetView* getRenderTarget(){return renderTarget;}
+	virtual GpuRenderTargetHandle getRenderTarget();
 	virtual void resizeTarget(size_t width, size_t height);
 	virtual ~SwapChainTarget();
 
-	void present(UINT syncInterval, UINT flags) const;
+	void present(uint32_t syncInterval) const;
 
 private:
-	void initRenderTarget();
-
-	// Swap chain creation flags
-	static const UINT chainFlags;
-	static const DXGI_FORMAT format;
+	static const GpuTextureFormat format;
 
 	Renderer* renderer;
 	Vec<size_t> dims;
 
-	ID3D11RenderTargetView* renderTarget;
-
-	IDXGISwapChain1* swapChain;
+	GpuSwapChainHandle swapChain;
 };
 
 class ReadbackRenderTarget: public RenderTarget
@@ -45,23 +44,26 @@ public:
 	ReadbackRenderTarget(Renderer* rendererIn, size_t width, size_t height);
 	virtual ~ReadbackRenderTarget();
 
-	virtual ID3D11RenderTargetView* getRenderTarget() { return renderTarget; }
+	virtual GpuRenderTargetHandle getRenderTarget() { return renderTarget; }
 
 	virtual void resizeTarget(size_t width, size_t height);
 
 	Vec<size_t> getDims() { return dims; }
-	unsigned char* capture();
+
+	// Bytes per pixel of the captured image (RGBA)
+	static const size_t pixelSize = 4;
+
+	// Reads the rendered image back as tightly packed RGBA rows
+	bool capture(std::vector<uint8_t>& pixelsOut);
 
 private:
 	bool createBuffers();
 	bool clearBuffers();
 
+	static const GpuTextureFormat format;
+
 	Renderer* renderer;
 	Vec<size_t> dims;
 
-	ID3D11RenderTargetView* renderTarget;
-
-	// Keep this reference around for simplicity on readback
-	ID3D11Texture2D* renderSurface;
-	ID3D11Texture2D* stagingSurface;
+	GpuRenderTargetHandle renderTarget;
 };

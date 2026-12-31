@@ -1,5 +1,6 @@
 #pragma once
 #include "D3d/Renderer.h"
+#include "Rhi/GpuTypes.h"
 
 #include <Eigen/Dense>
 
@@ -96,10 +97,16 @@ protected:
 	void createResources()
 	{
 		releaseResources();
-		renderer->createConstantBuffer(constMemory.size(), &constBuffer);
+		constBuffer = renderer->createConstantBuffer(constMemory.size());
 	}
 
-	void releaseResources(){SAFE_RELEASE(constBuffer);}
+	void releaseResources()
+	{
+		if ( constBuffer && renderer != NULL )
+			renderer->destroyBuffer(constBuffer);
+
+		constBuffer = GpuBufferHandle();
+	}
 
 	void setShaderResources(){renderer->setPixelShaderConsts(constBuffer);}
 
@@ -109,11 +116,11 @@ protected:
 		if ( !constBuffer )
 			createResources();
 
-		renderer->updateShaderParams(constMemory.data(),constBuffer);
+		renderer->updateShaderParams(constMemory.data(), constMemory.size(), constBuffer);
 	}
 
 	Renderer* renderer;
-	ID3D11Buffer* constBuffer;
+	GpuBufferHandle constBuffer;
 
 	std::unordered_map<std::string,Param> paramHash;
 	// Eigen::Vector4f is a 16-byte aligned SIMD type that is read and written in

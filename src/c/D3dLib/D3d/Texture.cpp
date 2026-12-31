@@ -1,4 +1,6 @@
 #include "D3d/Texture.h"
+#include "Rhi/IGpuDevice.h"
+#include "Global/ErrorMsg.h"
 
 #include <stdint.h>
 #include <fstream>
@@ -8,13 +10,23 @@
 #include "stb_truetype.h"
 
 ConstTextureBase::ConstTextureBase(Renderer* rendererIn)
-	: renderer(rendererIn), resourceView(NULL), samplerState(NULL)
+	: renderer(rendererIn)
 {}
 
 ConstTextureBase::~ConstTextureBase()
 {
-	SAFE_RELEASE(resourceView);
-	SAFE_RELEASE(samplerState);
+	if ( renderer == NULL )
+		return;
+
+	IGpuDevice* device = renderer->getDevice();
+	if ( texture )
+		device->destroyTexture(texture);
+
+	if ( sampler )
+		device->destroySampler(sampler);
+
+	texture = GpuTextureHandle();
+	sampler = GpuSamplerHandle();
 }
 
 
@@ -22,31 +34,20 @@ ConstTextureBase::~ConstTextureBase()
 Const3DTexture::Const3DTexture(Renderer* rendererIn, Vec<size_t> dims, const unsigned char* texData)
 	: ConstTextureBase(rendererIn), dims(dims)
 {
-	UINT iMipCount = 1;
-	UINT BitSize = 0;
+	IGpuDevice* device = renderer->getDevice();
 
-	D3D11_TEXTURE3D_DESC desc;
-	desc.Format = DXGI_FORMAT_R8_UNORM;
-	desc.Width = (unsigned int)dims.x;
-	desc.Height = (unsigned int)dims.y;
-	desc.Depth = (unsigned int)dims.z;
-	desc.MipLevels = iMipCount;
-	desc.Usage = D3D11_USAGE_IMMUTABLE;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
+	// Single-channel 8-bit volume, one byte per voxel
+	const uint32_t rowPitch = (uint32_t)dims.x;
+	const uint32_t slicePitch = (uint32_t)(dims.x*dims.y);
 
-	D3D11_SUBRESOURCE_DATA initData;
-	initData.SysMemPitch = (unsigned int)dims.x;
-	initData.SysMemSlicePitch = unsigned int(dims.x*dims.y);
-	initData.pSysMem = (void*)texData;
+	texture = device->createTexture3D((uint32_t)dims.x, (uint32_t)dims.y, (uint32_t)dims.z,
+		GpuTextureFormat::R8Unorm, texData, rowPitch, slicePitch);
+	if ( !texture )
+		sendErrMessage(renderer->getContext(), "Unable to create volume texture!");
 
-	ID3D11Resource* texture3D = renderer->createTexture3D(&desc, &initData);
-
-	resourceView = renderer->createShaderResourceView(texture3D);
-	samplerState = rendererIn->createSamplerState(InterpTypes::Linear);
-
-	SAFE_RELEASE(texture3D);
+	sampler = device->createSampler(GpuFilterMode::Linear);
+	if ( !sampler )
+		sendErrMessage(renderer->getContext(), "Unable to create volume texture sampler!");
 }
 
 
@@ -60,33 +61,16 @@ TextAtlasTexture::TextAtlasTexture(Renderer* rendererIn, const std::string& font
 		throw std::runtime_error("Unable to create atlas for font!");
 
 	// Create 2D texture from memory buffer
-	UINT iMipCount = 1;
-	UINT BitSize = 0;
+	IGpuDevice* device = renderer->getDevice();
 
-	D3D11_TEXTURE2D_DESC desc;
-	desc.Format = DXGI_FORMAT_R8_UNORM;
-	desc.Width = atlasDims.x;
-	desc.Height = atlasDims.y;
-	desc.MipLevels = iMipCount;
-	desc.ArraySize = 1;
-	desc.SampleDesc.Count = 1;
-	desc.SampleDesc.Quality = 0;
-	desc.Usage = D3D11_USAGE_IMMUTABLE;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
+	texture = device->createTexture2D((uint32_t)atlasDims.x, (uint32_t)atlasDims.y, GpuTextureFormat::R8Unorm,
+		atlas.data(), (uint32_t)atlasDims.x);
+	if ( !texture )
+		sendErrMessage(renderer->getContext(), "Unable to create text atlas texture!");
 
-	D3D11_SUBRESOURCE_DATA initData;
-	initData.SysMemPitch = atlasDims.x;
-	initData.SysMemSlicePitch = atlasDims.y;
-	initData.pSysMem = (void*)atlas.data();
-
-	ID3D11Resource* texture2D = renderer->createTexture2D(&desc, &initData);
-
-	resourceView = renderer->createShaderResourceView(texture2D);
-	samplerState = rendererIn->createSamplerState(InterpTypes::Nearest);
-
-	SAFE_RELEASE(texture2D);
+	sampler = device->createSampler(GpuFilterMode::Nearest);
+	if ( !sampler )
+		sendErrMessage(renderer->getContext(), "Unable to create text atlas sampler!");
 
 	// The GPU texture owns a copy now, release the CPU-side atlas memory
 	std::vector<uint8_t>().swap(atlas);

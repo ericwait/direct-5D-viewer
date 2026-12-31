@@ -2,7 +2,7 @@
 
 // Base material parameter functions
 MaterialParameters::MaterialParameters(Renderer* rendererIn)
-	: renderer(rendererIn), constBuffer(NULL)
+	: renderer(rendererIn)
 {
 	// Default to lighting on, attenuation off
 	addParam<Eigen::Vector4f>("flags", Eigen::Vector4f(1.0f,0.0f,0.0f,0.0f), "Render flags: (lighting, attenuation, reserved, reserved)");

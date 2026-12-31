@@ -25,14 +25,16 @@
 
 #include "Global/ErrorMsg.h"
 
-#include <d3dcompiler.h>
-
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
+#include <stdexcept>
 #include <set>
 #include <map>
 #include <regex>
@@ -43,22 +45,13 @@
 const std::string SHADER_DIR = "Shaders";
 const float Renderer::cornerVolumeDist = 1.75f;
 
-Renderer::Renderer(ViewerContext* ctx)
-	: context(ctx)
+Renderer::Renderer(ViewerContext* ctx, std::unique_ptr<IGpuDevice> device)
+	: gpuDevice(std::move(device)), deviceReady(false), context(ctx)
 {
-	renderDevice = NULL;
-	renderContext = NULL;
-	renderFactory = NULL;
-	blendState = NULL;
-	vertexShaderConstBuffer = NULL;
-	boundVertexShader = NULL;
-	boundPixelShader = NULL;
 	rootScene = NULL;
 	textRenderer = NULL;
 	volInfo = NULL;
 	lastChain = TargetChains::Screen;
-
-	fallbackPS = NULL;
 
 	isDirty = true;
 	isRendering = false;
@@ -103,16 +96,18 @@ Renderer::~Renderer()
 
 	clearFallbackShaders();
 
-	SAFE_RELEASE(vertexShaderConstBuffer);
-	SAFE_RELEASE(blendState);
+	destroyBuffer(vertexShaderConstBuffer);
+	vertexShaderConstBuffer = GpuBufferHandle();
 
-	releaseMaterialStates();
 	releaseDepthStencils();
 	releaseRenderTargets();
+
+	// Every GPU handle is gone by now; the device (and the pipeline states it
+	// caches) goes last.
 	releaseDevice();
 }
 
-HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle)
+long Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle)
 {
 	dllRoot = rootDir;
 
@@ -125,23 +120,18 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativ
 	for (int i = 0; i < TargetChains::NumTC; ++i)
 		setViewportSize(viewportSizeIn, (TargetChains)i);
 
-	HRESULT hr = initDevice();
-	if (FAILED(hr))
-		return hr;
+	if ( !initDevice() )
+		return -1;
 
-	hr = initRenderTargets(nativeWindowHandle);
-	if (FAILED(hr))
-		return hr;
+	initRenderTargets(nativeWindowHandle);
+	initDepthStencils();
 
-	hr = initDepthStencils();
-	if (FAILED(hr))
-		return hr;
-
-	createBlendState();
-
-	hr = createConstantBuffer(sizeof(VertexShaderConstBuffer),&vertexShaderConstBuffer);
-	if (FAILED(hr))
-		return hr;
+	vertexShaderConstBuffer = createConstantBuffer(sizeof(VertexShaderConstBuffer));
+	if ( !vertexShaderConstBuffer )
+	{
+		sendErrMessage(context, "Unable to create the vertex shader constant buffer!");
+		return -1;
+	}
 
 	rootScene = new RootSceneNode(context);
 
@@ -156,79 +146,50 @@ HRESULT Renderer::init(std::string rootDir, Vec<int> viewportSizeIn, void* nativ
 
 	setRendering(true);
 
-	return hr;
+	return 0;
 }
 
-HRESULT Renderer::initDevice()
+bool Renderer::initDevice()
 {
-	//WaitForSingleObject(mutexDevice,INFINITE);
+	if ( deviceReady )
+		return true;
 
-	HRESULT hr = E_FAIL;
-	UINT createDeviceFlags = 0;
-#ifdef _DEBUG
-	createDeviceFlags = D3D11_CREATE_DEVICE_DEBUG;
-#endif
+	// Nothing was injected: use the platform's own backend
+	if ( !gpuDevice )
+		gpuDevice = createDefaultGpuDevice();
 
-	D3D_DRIVER_TYPE driverTypes[] =	{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_DRIVER_TYPE_REFERENCE};
-	UINT numDriverTypes = ARRAYSIZE(driverTypes);
-
-	D3D_FEATURE_LEVEL featureLevels[] =	{D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
-	UINT numFeatureLevels = ARRAYSIZE(featureLevels);
-
-	for(UINT driverTypeIndex=0; driverTypeIndex<numDriverTypes; ++driverTypeIndex)
+	if ( !gpuDevice )
 	{
-		D3D_DRIVER_TYPE driverType = driverTypes[driverTypeIndex];
-		hr = D3D11CreateDevice(NULL, driverType, NULL, createDeviceFlags, featureLevels, numFeatureLevels, D3D11_SDK_VERSION,
-								&renderDevice, &renderFeatureLevel, &renderContext);
-
-		if( SUCCEEDED(hr) )
-			break;
+		sendErrMessage(context, "No GPU device is available on this platform!");
+		return false;
 	}
 
-	if (FAILED(hr))
-		return hr;
+	// The device comes up with alpha blending enabled
+	std::string deviceError;
+	if ( !gpuDevice->initialize(deviceError) )
+	{
+		sendErrMessage(context, "Unable to initialize the GPU device: " + deviceError);
+		return false;
+	}
 
-	// Get a hold of the IDXGIFactory2 factory that creates our devices, etc. Necessary for making new swap chains.
-	IDXGIDevice2* pDXGIDevice2 = NULL;
-	hr = renderDevice->QueryInterface(__uuidof(IDXGIDevice2), (void **)&pDXGIDevice2);
-	if ( FAILED(hr) )
-		return hr;
-
-	IDXGIAdapter* pDXGIAdapter = NULL;
-	hr = pDXGIDevice2->GetParent(__uuidof(IDXGIAdapter), (void **)&pDXGIAdapter);
-	SAFE_RELEASE(pDXGIDevice2);
-	if ( FAILED(hr) )
-		return hr;
-
-	hr = pDXGIAdapter->GetParent(__uuidof(IDXGIFactory2), (void **)&renderFactory);
-	SAFE_RELEASE(pDXGIAdapter);
-	if ( FAILED(hr) )
-		return hr;
-
-	//ReleaseMutex(mutexDevice);
-
-	return hr;
+	deviceReady = true;
+	return true;
 }
 
 void Renderer::releaseDevice()
 {
-	if (renderContext != NULL)
+	if ( gpuDevice && deviceReady )
 		flushContext();
 
-	SAFE_RELEASE(renderFactory);
-	SAFE_RELEASE(renderDevice);
-	SAFE_RELEASE(renderContext);
+	deviceReady = false;
+	gpuDevice.reset();
 }
 
-HRESULT Renderer::initRenderTargets(void* nativeWindowHandle)
+void Renderer::initRenderTargets(void* nativeWindowHandle)
 {
-	HWND hwnd = static_cast<HWND>(nativeWindowHandle);
-
 	Vec<int> size = getViewportSize(TargetChains::Screen);
-	renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT] = std::make_shared<SwapChainTarget>(this, hwnd, size.x, size.y);
+	renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT] = std::make_shared<SwapChainTarget>(this, nativeWindowHandle, size.x, size.y);
 	renderChains[TargetChains::Capture][RenderTargetTypes::DefaultRT] = std::make_shared<ReadbackRenderTarget>(this, size.x, size.y);
-
-	return S_OK;
 }
 
 void Renderer::releaseRenderTargets()
@@ -241,14 +202,11 @@ void Renderer::releaseRenderTargets()
 	}
 }
 
-HRESULT Renderer::initDepthStencils()
+void Renderer::initDepthStencils()
 {
 	Vec<int> size = viewportSize[TargetChains::Screen];
 	depthChains[TargetChains::Screen][DepthTargetTypes::DefaultDT] = std::make_shared<RenderDepthTarget>(this, size.x, size.y);
 	depthChains[TargetChains::Capture][DepthTargetTypes::DefaultDT] = std::make_shared<RenderDepthTarget>(this, size.x, size.y);
-
-
-	return S_OK;
 }
 
 void Renderer::releaseDepthStencils()
@@ -261,113 +219,48 @@ void Renderer::releaseDepthStencils()
 	}
 }
 
-void Renderer::releaseMaterialStates()
+GpuBufferHandle Renderer::createVertexBuffer(GpuBufferAccess access, size_t bufferSize, const void* initData)
 {
-	std::map<unsigned int,ID3D11DepthStencilState*>::iterator dsIter;
+	if ( !gpuDevice || bufferSize == 0 )
+		return GpuBufferHandle();
 
-	for ( dsIter = depthStencilStates.begin(); dsIter != depthStencilStates.end(); ++dsIter )
-		SAFE_RELEASE(dsIter->second);
-
-	depthStencilStates.clear();
-
-	std::map<unsigned int,ID3D11RasterizerState*>::iterator rasterIter;
-
-	for ( rasterIter = rasterStates.begin(); rasterIter != rasterStates.end(); ++rasterIter )
-		SAFE_RELEASE(rasterIter->second);
-
-	rasterStates.clear();
+	return gpuDevice->createBuffer(GpuBufferUsage::Vertex, access, bufferSize, initData);
 }
 
-HRESULT Renderer::createVertexBuffer(UINT accessFlags, D3D11_USAGE usage, size_t bufferSize, const void* initData, ID3D11Buffer** vertexBufferOut)
+GpuBufferHandle Renderer::createIndexBuffer(GpuBufferAccess access, const std::vector<Vec<unsigned int>>& faces)
 {
-	//WaitForSingleObject(mutexDevice,INFINITE);
+	if ( !gpuDevice || faces.size() == 0 )
+		return GpuBufferHandle();
 
-	if ( bufferSize == 0 )
-		return E_FAIL;
-
-	D3D11_BUFFER_DESC vertBufferDesc;
-	D3D11_SUBRESOURCE_DATA vertData;
-
-	vertBufferDesc.Usage = usage;
-	vertBufferDesc.ByteWidth = (unsigned int)bufferSize;
-	vertBufferDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-	vertBufferDesc.CPUAccessFlags = accessFlags;
-	vertBufferDesc.MiscFlags = 0;
-	vertBufferDesc.StructureByteStride = 0;
-
-	vertData.pSysMem = initData;
-	vertData.SysMemPitch = 0;
-	vertData.SysMemSlicePitch = 0;
-
-	HRESULT result = renderDevice->CreateBuffer(&vertBufferDesc, &vertData, vertexBufferOut);
-	if ( FAILED(result) )
-		*vertexBufferOut = NULL;
-
-	//ReleaseMutex(mutexDevice);
-
-	return result;
+	// Three 32-bit indices per face
+	return gpuDevice->createBuffer(GpuBufferUsage::Index, access, sizeof(Vec<unsigned int>) * faces.size(), faces.data());
 }
 
-HRESULT Renderer::createIndexBuffer(UINT accessFlags, D3D11_USAGE usage, const std::vector<Vec<unsigned int>>& faces, ID3D11Buffer** indexBufferOut)
+GpuBufferHandle Renderer::createConstantBuffer(size_t size)
 {
-	//WaitForSingleObject(mutexDevice,INFINITE);
-	if (faces.size()==0)
-		return E_FAIL;
+	if ( !gpuDevice || size == 0 )
+		return GpuBufferHandle();
 
-	D3D11_BUFFER_DESC indexBufferDesc;
-	D3D11_SUBRESOURCE_DATA indexData;
-
-	indexBufferDesc.Usage = usage;
-	indexBufferDesc.ByteWidth = (unsigned int)(sizeof(Vec<unsigned int>) * faces.size());
-	indexBufferDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-	indexBufferDesc.CPUAccessFlags = accessFlags;
-	indexBufferDesc.MiscFlags = 0;
-	indexBufferDesc.StructureByteStride = 0;
-
-	indexData.pSysMem = faces.data();
-	indexData.SysMemPitch = 0;
-	indexData.SysMemSlicePitch = 0;
-
-	HRESULT result = renderDevice->CreateBuffer(&indexBufferDesc, &indexData, indexBufferOut);
-	if ( FAILED(result) )
-		*indexBufferOut = NULL;
-
-	//ReleaseMutex(mutexDevice);
-
-	return result;
+	return gpuDevice->createBuffer(GpuBufferUsage::Constant, GpuBufferAccess::Default, size, NULL);
 }
 
-HRESULT Renderer::createConstantBuffer(size_t size, ID3D11Buffer** constBufferOut)
+bool Renderer::updateDynamicBuffer(GpuBufferHandle buffer, const void* data, size_t size)
 {
-	//WaitForSingleObject(mutexDevice,INFINITE);
-	D3D11_BUFFER_DESC bufferDesc;
+	if ( !gpuDevice )
+		return false;
 
-	ZeroMemory(&bufferDesc, sizeof(bufferDesc));
-	bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-	bufferDesc.ByteWidth = (unsigned int)size;
-	bufferDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-	bufferDesc.CPUAccessFlags = 0;
-
-	HRESULT hr = renderDevice->CreateBuffer(&bufferDesc, NULL, constBufferOut);
-
-	//ReleaseMutex(mutexDevice);
-
-	return hr;
+	return gpuDevice->updateDynamicBuffer(buffer, data, size);
 }
 
-HRESULT Renderer::lockBuffer(ID3D11Buffer* buffer, D3D11_MAP mapType, D3D11_MAPPED_SUBRESOURCE& outResource)
+void Renderer::destroyBuffer(GpuBufferHandle buffer)
 {
-	return renderContext->Map(buffer, 0, mapType, 0, &outResource);
+	if ( gpuDevice && buffer )
+		gpuDevice->destroyBuffer(buffer);
 }
 
-void Renderer::releaseBuffer(ID3D11Buffer* buffer)
+void Renderer::updateShaderParams(const void* params, size_t size, GpuBufferHandle buffer)
 {
-	renderContext->Unmap(buffer, 0);
-}
-
-void Renderer::updateShaderParams(const void* params, ID3D11Buffer* buffer)
-{
-	renderContext->UpdateSubresource(buffer,0,NULL,params,0,0);
+	gpuDevice->updateBuffer(buffer, params, size);
 }
 
 void Renderer::togglestats()
@@ -428,21 +321,18 @@ int Renderer::registerVertexShader(const std::string& filename, const std::strin
 	// Assume an error case
 	newEntry.error = true;
 	newEntry.shader = fallbackVSs[layoutInfo.getType()];
-	newEntry.layout = fallbackLayouts[layoutInfo.getType()];
 
 	vertexShaderRegistry.push_back(newEntry);
 	vertexShaderMap.insert(std::pair<std::string,int>(shaderLookupName,entryIdx));
 
-	ID3D11VertexShader* newShader;
-	ID3D11InputLayout* newLayout;
-	if ( FAILED(compileVertexShader(shaderPath, entrypoint, variables, layoutInfo.getLayoutDesc(), &newShader, &newLayout)) )
+	GpuVertexShaderHandle newShader = compileVertexShader(shaderPath, entrypoint, variables, layoutInfo.getLayoutDesc());
+	if ( !newShader )
 	{
 		return entryIdx;
 	}
 
 	vertexShaderRegistry[entryIdx].error = false;
 	vertexShaderRegistry[entryIdx].shader = newShader;
-	vertexShaderRegistry[entryIdx].layout = newLayout;
 
 	return entryIdx;
 }
@@ -478,8 +368,8 @@ int Renderer::registerPixelShader(const std::string& filename, const std::string
 	pixelShaderRegistry.push_back(newEntry);
 	pixelShaderMap.insert(std::pair<std::string,int>(shaderLookupName,entryIdx));
 
-	ID3D11PixelShader* newShader;
-	if ( FAILED(compilePixelShader(shaderPath, entrypoint, variables, &newShader)) )
+	GpuPixelShaderHandle newShader = compilePixelShader(shaderPath, entrypoint, variables);
+	if ( !newShader )
 	{
 		return entryIdx;
 	}
@@ -510,27 +400,32 @@ void Renderer::initFallbackShaders()
 	{
 		std::string vertexFunc = vertexFuncPrefix + "_" + it.second.name;
 
-		const std::vector<D3D11_INPUT_ELEMENT_DESC>& layoutDesc = it.second.inputLayout;
+		const std::vector<GpuVertexAttribute>& layoutDesc = it.second.inputLayout;
 
-		ID3D11VertexShader* newVertShader;
-		ID3D11InputLayout* newVertLayout;
-		if ( FAILED(compileVertexShader(shaderPath, vertexFunc, emptyVar, layoutDesc, &newVertShader, &newVertLayout)) )
+		GpuVertexShaderHandle newVertShader = compileVertexShader(shaderPath, vertexFunc, emptyVar, layoutDesc);
+		if ( !newVertShader )
 		{
 			throw std::runtime_error("Unable to create default fallback vertex shader!");
 		}
 
+		// Replaces (and releases) a fallback left over from an earlier call
+		GpuVertexShaderHandle& fallbackVS = fallbackVSs[it.first];
+		if ( fallbackVS )
+			gpuDevice->destroyVertexShader(fallbackVS);
 
-		fallbackVSs.insert(std::make_pair(it.first,newVertShader));
-		fallbackLayouts.insert(std::make_pair(it.first, newVertLayout));
+		fallbackVS = newVertShader;
 	}
 	
 	std::string pixelFunc = "FallbackPS";
 
-	ID3D11PixelShader* newPixelShader;
-	if ( FAILED(compilePixelShader(shaderPath, pixelFunc, emptyVar, &newPixelShader)) )
+	GpuPixelShaderHandle newPixelShader = compilePixelShader(shaderPath, pixelFunc, emptyVar);
+	if ( !newPixelShader )
 	{
 		throw std::runtime_error("Unable to create default fallback pixel shader!");
 	}
+
+	if ( fallbackPS )
+		gpuDevice->destroyPixelShader(fallbackPS);
 
 	fallbackPS = newPixelShader;
 }
@@ -539,7 +434,7 @@ int Renderer::updateRegisteredShaders()
 {
 	std::string rootDir = getDllDir();
 
-	int updatedShaders = FALSE;
+	int updatedShaders = 0;
 
 	// Check for updated file times in vertex shader files
 	for ( int i = 0; i < vertexShaderRegistry.size(); ++i )
@@ -553,7 +448,7 @@ int Renderer::updateRegisteredShaders()
 		updateVertexShader(i);
 		vertexShaderRegistry[i].update = updateTime;
 
-		updatedShaders = TRUE;
+		updatedShaders = 1;
 	}
 
 	// Check for updated file times in pixel shader files
@@ -568,7 +463,7 @@ int Renderer::updateRegisteredShaders()
 		updatePixelShader(i);
 		pixelShaderRegistry[i].update = updateTime;
 
-		updatedShaders = TRUE;
+		updatedShaders = 1;
 	}
 
 	return updatedShaders;
@@ -587,26 +482,22 @@ void Renderer::updateVertexShader(int entryIdx)
 	if ( !error )
 	{
 		if ( boundVertexShader == vsEntry.shader )
-			boundVertexShader = NULL;
-		SAFE_RELEASE(vsEntry.shader);
-		SAFE_RELEASE(vsEntry.layout);
+			boundVertexShader = GpuVertexShaderHandle();
+		gpuDevice->destroyVertexShader(vsEntry.shader);
 	}
 
 	// Set up shader entry for the error case
 	vsEntry.error = true;
 	vsEntry.shader = fallbackVSs[vsEntry.layoutInfo.getType()];
-	vsEntry.layout = fallbackLayouts[vsEntry.layoutInfo.getType()];
 
-	ID3D11VertexShader* newShader;
-	ID3D11InputLayout* newLayout;
-	if ( FAILED(compileVertexShader(shaderPath, vsEntry.entryFunc, vsEntry.vars, vsEntry.layoutInfo.getLayoutDesc(), &newShader, &newLayout)) )
+	GpuVertexShaderHandle newShader = compileVertexShader(shaderPath, vsEntry.entryFunc, vsEntry.vars, vsEntry.layoutInfo.getLayoutDesc());
+	if ( !newShader )
 	{
 		return;
 	}
 
 	vsEntry.error = false;
 	vsEntry.shader = newShader;
-	vsEntry.layout = newLayout;
 }
 
 void Renderer::updatePixelShader(int entryIdx)
@@ -622,16 +513,16 @@ void Renderer::updatePixelShader(int entryIdx)
 	if ( !error )
 	{
 		if ( boundPixelShader == psEntry.shader )
-			boundPixelShader = NULL;
-		SAFE_RELEASE(psEntry.shader);
+			boundPixelShader = GpuPixelShaderHandle();
+		gpuDevice->destroyPixelShader(psEntry.shader);
 	}
 
 	// Set up shader entry for the error case
 	psEntry.error = true;
 	psEntry.shader = fallbackPS;
 
-	ID3D11PixelShader* newShader;
-	if ( FAILED(compilePixelShader(shaderPath, psEntry.entryFunc, psEntry.vars, &newShader)) )
+	GpuPixelShaderHandle newShader = compilePixelShader(shaderPath, psEntry.entryFunc, psEntry.vars);
+	if ( !newShader )
 	{
 		return;
 	}
@@ -648,11 +539,10 @@ void Renderer::clearVertexShaderList()
 		if ( vertexShaderRegistry[i].error )
 			continue;
 
-		SAFE_RELEASE(vertexShaderRegistry[i].shader);
-		SAFE_RELEASE(vertexShaderRegistry[i].layout);
+		gpuDevice->destroyVertexShader(vertexShaderRegistry[i].shader);
 	}
 
-	boundVertexShader = NULL;
+	boundVertexShader = GpuVertexShaderHandle();
 	vertexShaderRegistry.clear();
 	vertexShaderMap.clear();
 }
@@ -665,10 +555,10 @@ void Renderer::clearPixelShaderList()
 		if ( pixelShaderRegistry[i].error )
 			continue;
 
-		SAFE_RELEASE(pixelShaderRegistry[i].shader);
+		gpuDevice->destroyPixelShader(pixelShaderRegistry[i].shader);
 	}
 
-	boundPixelShader = NULL;
+	boundPixelShader = GpuPixelShaderHandle();
 	pixelShaderRegistry.clear();
 	pixelShaderMap.clear();
 }
@@ -676,15 +566,17 @@ void Renderer::clearPixelShaderList()
 void Renderer::clearFallbackShaders()
 {
 	for ( auto& it : fallbackVSs )
-		SAFE_RELEASE(it.second);
-
-	for ( auto& it : fallbackLayouts )
-		SAFE_RELEASE(it.second);
+	{
+		if ( it.second )
+			gpuDevice->destroyVertexShader(it.second);
+	}
 
 	fallbackVSs.clear();
-	fallbackLayouts.clear();
 
-	SAFE_RELEASE(fallbackPS);
+	if ( fallbackPS )
+		gpuDevice->destroyPixelShader(fallbackPS);
+
+	fallbackPS = GpuPixelShaderHandle();
 }
 
 float Renderer::FrontClipPos() const
@@ -787,39 +679,34 @@ std::map<int, GraphicObjectNode*>& Renderer::allSceneObjects(GraphicObjectTypes 
 
 void Renderer::attachTargets(TargetChains chain, RenderTargetTypes rt, DepthTargetTypes dt)
 {
-	int numRT = 0;
-	ID3D11RenderTargetView*	renderTarget = NULL;
-	ID3D11DepthStencilView*	depthTarget = NULL;
+	GpuRenderTargetHandle renderTarget;
+	GpuDepthTargetHandle depthTarget;
 	if ( rt > RenderTargetTypes::NoneRT )
-	{
-		numRT = 1;
 		renderTarget = renderChains[chain][rt]->getRenderTarget();
-	}
-	
+
 	if ( dt > DepthTargetTypes::NoneDT )
 		depthTarget = depthChains[chain][dt]->getDepthTarget();
 
-	renderContext->OMSetRenderTargets(numRT, &renderTarget, depthTarget);
+	gpuDevice->setRenderTargets(renderTarget, depthTarget);
 }
 
 void Renderer::detachTargets()
 {
-	renderContext->OMSetRenderTargets(0, NULL, NULL);
+	gpuDevice->setRenderTargets(GpuRenderTargetHandle(), GpuDepthTargetHandle());
 }
 
 void Renderer::clearRenderTarget(TargetChains chain, RenderTargetTypes rt, Vec<float> clearColor)
 {
-	ID3D11RenderTargetView*	renderTarget = renderChains[chain][rt]->getRenderTarget();
-	float color[4] = {clearColor.x, clearColor.y, clearColor.z, 1.0f};
+	GpuRenderTargetHandle renderTarget = renderChains[chain][rt]->getRenderTarget();
 
-	renderContext->ClearRenderTargetView(renderTarget, color);
+	gpuDevice->clearRenderTarget(renderTarget, clearColor.x, clearColor.y, clearColor.z, 1.0f);
 }
 
 void Renderer::clearDepthTarget(TargetChains chain, DepthTargetTypes dt, float clearDepth)
 {
-	ID3D11DepthStencilView*	depthTarget = depthChains[chain][dt]->getDepthTarget();
+	GpuDepthTargetHandle depthTarget = depthChains[chain][dt]->getDepthTarget();
 
-	renderContext->ClearDepthStencilView(depthTarget, D3D11_CLEAR_DEPTH, clearDepth, 0);
+	gpuDevice->clearDepthTarget(depthTarget, clearDepth);
 }
 
 
@@ -943,50 +830,34 @@ void Renderer::startRender(TargetChains chain)
 void Renderer::endRender(TargetChains chain)
 {
 	if ( chain == TargetChains::Screen )
-		getSwapChain()->present(0,0);
+		getSwapChain()->present(0);
 
 	detachTargets();
 }
 
-HRESULT Renderer::compileVertexShader(const std::string& filename, const std::string& functionName, 
-	const std::map<std::string,std::string>& variables, const std::vector<D3D11_INPUT_ELEMENT_DESC>& layoutDesc,
-	ID3D11VertexShader** vertexShaderOut, ID3D11InputLayout** vertexLayoutOut)
+GpuVertexShaderHandle Renderer::compileVertexShader(const std::string& filename, const std::string& functionName,
+	const std::map<std::string,std::string>& variables, const std::vector<GpuVertexAttribute>& layoutDesc)
 {
-	HRESULT hr = E_FAIL;
-	ID3DBlob* shaderBlob = compileShaderFile(filename, functionName, "vs_4_0", variables);
+	const std::string source = loadShaderSource(filename, variables);
 
-	if ( shaderBlob == NULL )
-	{
-		return hr;
-	}
+	std::string errText;
+	GpuVertexShaderHandle shader = gpuDevice->compileVertexShader(source, functionName, layoutDesc, errText);
+	if ( !shader )
+		reportShaderError(filename, errText);
 
-	hr = renderDevice->CreateVertexShader(shaderBlob->GetBufferPointer(), shaderBlob->GetBufferSize(), NULL, vertexShaderOut);
-	if (FAILED(hr))
-	{
-		shaderBlob->Release();
-		return hr;
-	}
-
-	hr = renderDevice->CreateInputLayout(layoutDesc.data(), layoutDesc.size(), shaderBlob->GetBufferPointer(), shaderBlob->GetBufferSize(), vertexLayoutOut);
-
-	shaderBlob->Release();
-	return hr;
+	return shader;
 }
 
-HRESULT Renderer::compilePixelShader(const std::string& filename, const std::string& functionName, const std::map<std::string, std::string>& variables, ID3D11PixelShader** pixelShaderOut)
+GpuPixelShaderHandle Renderer::compilePixelShader(const std::string& filename, const std::string& functionName, const std::map<std::string, std::string>& variables)
 {
-	HRESULT hr = E_FAIL;
-	ID3DBlob* shaderBlob = compileShaderFile(filename, functionName, "ps_4_0", variables);
+	const std::string source = loadShaderSource(filename, variables);
 
-	if (shaderBlob == NULL )
-	{
-		return hr;
-	}
+	std::string errText;
+	GpuPixelShaderHandle shader = gpuDevice->compilePixelShader(source, functionName, errText);
+	if ( !shader )
+		reportShaderError(filename, errText);
 
-	hr = renderDevice->CreatePixelShader(shaderBlob->GetBufferPointer(), shaderBlob->GetBufferSize(), NULL, pixelShaderOut);
-
-	shaderBlob->Release();
-	return hr;
+	return shader;
 }
 
 std::string Renderer::preprocessShader(const std::string& shader, const std::map<std::string, std::string>& repVars)
@@ -1037,50 +908,21 @@ std::string Renderer::preprocessShader(const std::string& shader, const std::map
 	return outShader;
 }
 
-ID3DBlob* Renderer::compileShaderFile(const std::string& filename, const std::string& entryFunction, const std::string& shaderModel, const std::map<std::string, std::string>& repVars)
+std::string Renderer::loadShaderSource(const std::string& filename, const std::map<std::string, std::string>& repVars)
 {
 	// Just use a file stream to read the whole shader at once
 	std::ifstream shaderFile(filename);
 	std::string shader((std::istreambuf_iterator<char>(shaderFile)), (std::istreambuf_iterator<char>()));
 
 	// Replace any $vars that the material has passed down for this shader
-	std::string finalShader = preprocessShader(shader, repVars);
+	return preprocessShader(shader, repVars);
+}
 
-	DWORD dwShaderFlags = D3DCOMPILE_ENABLE_STRICTNESS;
-#if defined( DEBUG ) || defined( _DEBUG )
-	// Set the D3DCOMPILE_DEBUG flag to embed debug information in the shaders.
-	// Setting this flag improves the shader debugging experience, but still allows 
-	// the shaders to be optimized and to run exactly the way they will run in 
-	// the release configuration of this program.
-	dwShaderFlags |= D3DCOMPILE_DEBUG;
-#endif
-
-	ID3DBlob* errBlob = NULL;
-	ID3DBlob* shaderBlob = NULL;
-	HRESULT hr = D3DCompile(finalShader.c_str(), finalShader.length(), NULL, NULL, NULL, entryFunction.c_str(), shaderModel.c_str(), dwShaderFlags, 0, &shaderBlob, &errBlob);
-
-	if (FAILED(hr))
-	{
-		if (errBlob != NULL)
-		{
-			// The blob is a null-terminated string, but do not rely on the terminator
-			std::string errText(static_cast<const char*>(errBlob->GetBufferPointer()), errBlob->GetBufferSize());
-			while ( !errText.empty() && (errText.back() == '\0' || errText.back() == '\n' || errText.back() == '\r') )
-				errText.pop_back();
-
-			const std::string errMsg = "Shader Compile Error: " + filename + ": " + errText;
-			std::fprintf(stderr, "%s\n", errMsg.c_str());
-			sendErrMessage(context, errMsg);
-		}
-
-		SAFE_RELEASE(errBlob);
-
-		return NULL;
-	}
-
-	SAFE_RELEASE(errBlob);
-
-	return shaderBlob;
+void Renderer::reportShaderError(const std::string& filename, const std::string& errText)
+{
+	const std::string errMsg = "Shader Compile Error: " + filename + ": " + errText;
+	std::fprintf(stderr, "%s\n", errMsg.c_str());
+	sendErrMessage(context, errMsg);
 }
 
 void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, float frontClip, float backClip)
@@ -1088,9 +930,8 @@ void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, f
 	const VertexShaderEntry& vsEntry = vertexShaderRegistry[node->mesh->vertShaderIdx];
 	const PixelShaderEntry& psEntry = pixelShaderRegistry[node->material->shaderIdx];
 
-	ID3D11InputLayout* vertLayout = vsEntry.layout;
-	ID3D11VertexShader* vertShader = vsEntry.shader;
-	ID3D11PixelShader* pixShader = psEntry.shader;
+	GpuVertexShaderHandle vertShader = vsEntry.shader;
+	GpuPixelShaderHandle pixShader = psEntry.shader;
 
 	// Don't try to use a good pixel-shader with a bad vertex shader
 	if ( vsEntry.error )
@@ -1105,11 +946,11 @@ void Renderer::renderNode(const Camera* camera, const GraphicObjectNode* node, f
 	vcb.viewTransform       = camera->getViewTransform().transpose();
 	vcb.worldTransform      = node->getLocalToWorld().transpose();
 	vcb.depthPeelPlanes = Eigen::Vector4f(frontClip, backClip, 0.0f, 0.0f);
-	updateShaderParams(&vcb,vertexShaderConstBuffer);
+	updateShaderParams(&vcb, sizeof(vcb), vertexShaderConstBuffer);
 
 	if ( boundVertexShader != vertShader )
 	{
-		setVertexShader(vertShader, vertLayout);
+		setVertexShader(vertShader);
 		boundVertexShader = vertShader;
 	}
 
@@ -1343,302 +1184,64 @@ const SwapChainTarget* Renderer::getSwapChain() const
 	return static_cast<SwapChainTarget*>(renderChains[TargetChains::Screen][RenderTargetTypes::DefaultRT].get());
 }
 
-void Renderer::setVertexShader(ID3D11VertexShader* shader, ID3D11InputLayout* layout)
+void Renderer::setVertexShader(GpuVertexShaderHandle shader)
 {
-	renderContext->IASetPrimitiveTopology( D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST );
-	renderContext->VSSetShader(shader,NULL,0);
-	renderContext->IASetInputLayout(layout);
-	renderContext->VSSetConstantBuffers(0,1,&vertexShaderConstBuffer);
+	// Binds the shader with its input layout and the shared transform constants
+	gpuDevice->setVertexShader(shader, vertexShaderConstBuffer);
 }
 
-void Renderer::setRasterizerState(ID3D11RasterizerState* rasterState)
+void Renderer::setRasterizerState(GpuRasterStateHandle rasterState)
 {
-	renderContext->RSSetState(rasterState);
+	gpuDevice->setRasterizerState(rasterState);
 }
 
-void Renderer::setPixelShader(ID3D11PixelShader* shader)
+void Renderer::setPixelShader(GpuPixelShaderHandle shader)
 {
-	renderContext->PSSetShader(shader,NULL,0);
+	gpuDevice->setPixelShader(shader);
 }
 
-void Renderer::setDepthStencilState(ID3D11DepthStencilState* depthStencilState)
+void Renderer::setDepthStencilState(GpuDepthStateHandle depthStencilState)
 {
-	renderContext->OMSetDepthStencilState(depthStencilState,NULL);
+	gpuDevice->setDepthStencilState(depthStencilState);
 }
 
-void Renderer::setGeometry(VertexLayout layout, ID3D11Buffer* vertexBuffer, ID3D11Buffer* indexBuffer)
+void Renderer::setGeometry(VertexLayout layout, GpuBufferHandle vertexBuffer, GpuBufferHandle indexBuffer)
 {
-	UINT stride = layout.getVertSize();
-	UINT offset = 0;
-
-	renderContext->IASetIndexBuffer(indexBuffer,DXGI_FORMAT_R32_UINT,0);
-	renderContext->IASetVertexBuffers(0,1,&vertexBuffer,&stride,&offset);
+	gpuDevice->setGeometry(vertexBuffer, (uint32_t)layout.getVertSize(), indexBuffer);
 }
 
 void Renderer::drawTriangles(size_t numFaces)
 {
-	renderContext->DrawIndexed(unsigned int(3*numFaces),0,0);
+	gpuDevice->drawIndexed((uint32_t)(3*numFaces));
 }
 
-void Renderer::setPixelShaderConsts(ID3D11Buffer* buffer)
+void Renderer::setPixelShaderConsts(GpuBufferHandle buffer)
 {
-	renderContext->PSSetConstantBuffers(1,1,&buffer);
+	gpuDevice->setPixelConstantBuffer(buffer);
 }
 
-IDXGISwapChain1* Renderer::createSwapChain(void* nativeWindowHandle, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags)
+GpuRasterStateHandle Renderer::getRasterizerState(bool wireframe, GpuCullMode cullFaces)
 {
-	HWND hWnd = static_cast<HWND>(nativeWindowHandle);
+	if ( !gpuDevice )
+		return GpuRasterStateHandle();
 
-	//Swap chain descriptor
-	DXGI_SWAP_CHAIN_DESC1 swapDesc;
-	ZeroMemory(&swapDesc, sizeof(swapDesc));
-
-	swapDesc.Width = (UINT) dims.x;
-	swapDesc.Height = (UINT) dims.y;
-	swapDesc.Format = format;
-
-	swapDesc.Stereo = stereo;
-
-	swapDesc.SampleDesc.Count = 1;
-	swapDesc.SampleDesc.Quality = 0;
-
-	swapDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-
-	swapDesc.BufferCount = 2;
-	swapDesc.Scaling = DXGI_SCALING_STRETCH;
-	swapDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-
-	// TODO: Which alpha mode is desired?
-	swapDesc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-
-	IDXGISwapChain1* swapChain = nullptr;
-	if (hWnd != nullptr)
-	{
-		// TODO: We may not need mode-switch capability
-		swapDesc.Flags = flags;
-		HRESULT hr = renderFactory->CreateSwapChainForHwnd(renderDevice, hWnd, &swapDesc, NULL, NULL, &swapChain);
-		if ( FAILED(hr) )
-			sendHrErrMessage(context, hr);
-	}
-	else
-	{
-		HRESULT hr = renderFactory->CreateSwapChainForComposition(renderDevice, &swapDesc, nullptr, &swapChain);
-		if ( FAILED(hr) )
-			sendHrErrMessage(context, hr);
-	}
-
-	return swapChain;
+	return gpuDevice->getRasterizerState(wireframe, cullFaces);
 }
 
-ID3D11SamplerState* Renderer::createSamplerState(InterpTypes interpType)
+GpuDepthStateHandle Renderer::getDepthStencilState(bool depthTest)
 {
-	D3D11_SAMPLER_DESC samplerDesc;
+	if ( !gpuDevice )
+		return GpuDepthStateHandle();
 
-	samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-	if ( interpType == InterpTypes::Linear )
-		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-
-	samplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_BORDER;
-	samplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_BORDER;
-	samplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_BORDER;
-
-	samplerDesc.BorderColor[0] = 0.0f;
-	samplerDesc.BorderColor[1] = 0.0f;
-	samplerDesc.BorderColor[2] = 0.0f;
-	samplerDesc.BorderColor[3] = 0.0f;
-
-	samplerDesc.MaxAnisotropy = 16;
-	samplerDesc.ComparisonFunc = D3D11_COMPARISON_ALWAYS;
-
-	samplerDesc.MinLOD = -D3D11_FLOAT32_MAX;
-	samplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
-	samplerDesc.MipLODBias = 0.0f;
-
-	ID3D11SamplerState* sampler;
-	HRESULT hr = renderDevice->CreateSamplerState(&samplerDesc, &sampler);
-	if (FAILED(hr))
-		sendHrErrMessage(context, hr);
-
-	return sampler;
+	return gpuDevice->getDepthStencilState(depthTest);
 }
 
-ID3D11ShaderResourceView* Renderer::createShaderResourceView(ID3D11Resource* textureResource)
+void Renderer::setPixelShaderTextures(int startIdx, int length, const GpuTextureHandle* textures, const GpuSamplerHandle* samplers)
 {
-	ID3D11ShaderResourceView* resourceView;
-	HRESULT hr = renderDevice->CreateShaderResourceView(textureResource, NULL, &resourceView);
-	if( FAILED( hr ))
-		sendHrErrMessage(context, hr);
+	if ( length <= 0 )
+		return;
 
-	return resourceView;
-}
-
-ID3D11RenderTargetView* Renderer::createRenderTargetView(ID3D11Resource* textureResource)
-{
-	ID3D11RenderTargetView* targetView;
-	HRESULT hr = renderDevice->CreateRenderTargetView(textureResource, NULL, &targetView);
-	if( FAILED( hr ))
-		sendHrErrMessage(context, hr);
-
-	return targetView;
-}
-
-ID3D11DepthStencilView* Renderer::createDepthTargetView(ID3D11Resource* textureResource)
-{
-	ID3D11DepthStencilView* depthView;
-	HRESULT hr = renderDevice->CreateDepthStencilView(textureResource, NULL, &depthView);
-	if( FAILED( hr ) )
-		sendHrErrMessage(context, hr);
-
-	return depthView;
-}
-
-ID3D11Texture2D* Renderer::createTexture2D(D3D11_TEXTURE2D_DESC* desc, D3D11_SUBRESOURCE_DATA* initData)
-{
-	ID3D11Texture2D* texture2D = NULL;
-
-	HRESULT hr = renderDevice->CreateTexture2D(desc, initData, &texture2D );
-	if( FAILED( hr ))
-		sendHrErrMessage(context, hr);
-
-	return texture2D;
-}
-
-ID3D11Texture3D* Renderer::createTexture3D(D3D11_TEXTURE3D_DESC* desc, D3D11_SUBRESOURCE_DATA* initData)
-{
-	ID3D11Texture3D* texture3D = NULL;
-
-	HRESULT hr = renderDevice->CreateTexture3D(desc, initData, &texture3D );
-	if( FAILED( hr ))
-		sendHrErrMessage(context, hr);
-
-	return texture3D;
-}
-
-
-void Renderer::stageResource(ID3D11Texture2D* stageTexture, ID3D11Texture2D* renderTexture)
-{
-	renderContext->CopyResource(stageTexture, renderTexture);
-}
-
-void Renderer::readSurface(unsigned char* outBuffer, ID3D11Texture2D* texture, Vec<size_t> dims, size_t pixelSize)
-{
-	D3D11_MAPPED_SUBRESOURCE resource;
-	renderContext->Map(texture, 0, D3D11_MAP_READ, 0, &resource);
-
-	size_t outPitch = pixelSize * dims.x;
-
-	unsigned char* outLine = outBuffer;
-	unsigned char* inLine = (unsigned char*) resource.pData;
-	for ( int i=0; i < dims.y; ++i )
-	{
-		memcpy(outLine, inLine, outPitch);
-		inLine += resource.RowPitch;
-		outLine += outPitch;
-	}
-
-	renderContext->Unmap(texture, 0);
-}
-
-
-
-ID3D11RasterizerState* Renderer::getRasterizerState(bool wireframe, D3D11_CULL_MODE cullFaces)
-{
-	unsigned int rasterFlags = (((unsigned int)wireframe) << 2) |  ((unsigned int) cullFaces);
-
-	if ( rasterStates.count(rasterFlags) > 0 )
-		return rasterStates[rasterFlags];
-
-	D3D11_RASTERIZER_DESC rasterDesc;
-	ID3D11RasterizerState* rasterState;
-
-	ZeroMemory(&rasterDesc,sizeof(rasterDesc));
-
-	if ( wireframe )
-		rasterDesc.FillMode = D3D11_FILL_WIREFRAME;
-	else
-		rasterDesc.FillMode = D3D11_FILL_SOLID;
-
-	rasterDesc.CullMode = cullFaces;
-
-	rasterDesc.DepthClipEnable = TRUE;
-	rasterDesc.FrontCounterClockwise = TRUE;
-	rasterDesc.MultisampleEnable = FALSE;
-
-	renderDevice->CreateRasterizerState(&rasterDesc,&rasterState);
-
-	rasterStates[rasterFlags] = rasterState;
-	return rasterStates[rasterFlags];
-}
-
-ID3D11DepthStencilState* Renderer::getDepthStencilState(bool depthTest)
-{
-	unsigned int dsFlags = ((unsigned int)depthTest);
-
-	if ( depthStencilStates.count(dsFlags) > 0 )
-		return depthStencilStates[dsFlags];
-
-	ID3D11DepthStencilState* depthStencilState;
-	D3D11_DEPTH_STENCIL_DESC descDS;
-
-	ZeroMemory(&descDS,sizeof(descDS));
-
-	if ( depthTest )
-	{
-		descDS.DepthEnable = TRUE;
-		descDS.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-		descDS.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-		descDS.StencilEnable = FALSE;
-	}
-	else
-	{
-		descDS.DepthEnable = TRUE;
-		descDS.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-		descDS.DepthFunc = D3D11_COMPARISON_ALWAYS;
-		descDS.StencilEnable = FALSE;
-	}
-
-	renderDevice->CreateDepthStencilState(&descDS, &depthStencilState);
-
-	depthStencilStates[dsFlags] = depthStencilState;
-	return depthStencilStates[dsFlags];
-}
-
-void Renderer::createBlendState()
-{
-	D3D11_BLEND_DESC BlendState;
-	ZeroMemory(&BlendState, sizeof(D3D11_BLEND_DESC));
-	BlendState.AlphaToCoverageEnable = FALSE;
-	BlendState.IndependentBlendEnable = FALSE;
-	// 	BlendState.RenderTarget[0].BlendEnable = TRUE;
-	// 	BlendState.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-	// 	BlendState.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
-	// 	BlendState.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-	// 	BlendState.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-	// 	BlendState.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
-	// 	BlendState.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	// 	BlendState.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-	BlendState.RenderTarget[0].BlendEnable=TRUE;
-	BlendState.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-	BlendState.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-	BlendState.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-
-	BlendState.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_SRC_ALPHA;
-	BlendState.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-	BlendState.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-	BlendState.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-
-	renderDevice->CreateBlendState(&BlendState, &blendState);
-	renderContext->OMSetBlendState(blendState, 0, 0xffffffff);
-}
-
-void Renderer::setPixelShaderResourceViews(int startIdx, int length, ID3D11ShaderResourceView** shaderResourceView)
-{
-	renderContext->PSSetShaderResources(startIdx,length,shaderResourceView);
-}
-
-void Renderer::setPixelShaderTextureSamplers(int startIdx, int length, ID3D11SamplerState** samplerState)
-{
-	renderContext->PSSetSamplers(startIdx,length,samplerState);
+	gpuDevice->setPixelTexturesAndSamplers((uint32_t)startIdx, textures, samplers, (uint32_t)length);
 }
 
 void Renderer::initVolumeInfo(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physSize, bool columnMajor)
@@ -1698,27 +1301,26 @@ void Renderer::resizeViewPort(Vec<int> sizeIn, TargetChains selectChain)
 
 void Renderer::flushContext()
 {
-	boundVertexShader = NULL;
-	boundPixelShader = NULL;
-	renderContext->ClearState();
-	renderContext->Flush();
+	boundVertexShader = GpuVertexShaderHandle();
+	boundPixelShader = GpuPixelShaderHandle();
+
+	if ( gpuDevice )
+		gpuDevice->flush();
 }
 
-HRESULT Renderer::resetViewPort(TargetChains selectChain)
+void Renderer::resetViewPort(TargetChains selectChain)
 {
-	D3D11_VIEWPORT vp;
-	vp.Width = (float)getViewportSize(selectChain).x;
-	vp.Height = (float)getViewportSize(selectChain).y;
-	vp.MinDepth = 0.0f;
-	vp.MaxDepth = 1.0f;
-	vp.TopLeftX = 0;
-	vp.TopLeftY = 0;
+	GpuViewport vp;
+	vp.x = 0.0f;
+	vp.y = 0.0f;
+	vp.width = (float)getViewportSize(selectChain).x;
+	vp.height = (float)getViewportSize(selectChain).y;
+	vp.minDepth = 0.0f;
+	vp.maxDepth = 1.0f;
 
-	renderContext->RSSetViewports( 1, &vp );
+	gpuDevice->setViewport(vp);
 
 	lastChain = selectChain;
-
-	return S_OK;
 }
 
 void Renderer::setCurrentFrame(int frame)
@@ -1823,7 +1425,7 @@ Camera* Renderer::getTextCamera() const
 	return (context != nullptr) ? context->cameraText.get() : nullptr;
 }
 
-unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
+bool Renderer::captureWindowPixels(std::vector<uint8_t>& pixelsOut, Vec<size_t>& dims)
 {
 	// Run a full render to capture render target chain
 	renderAll(TargetChains::Capture);
@@ -1831,39 +1433,48 @@ unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
 	std::shared_ptr<ReadbackRenderTarget> readback = std::static_pointer_cast<ReadbackRenderTarget>(renderChains[TargetChains::Capture][RenderTargetTypes::DefaultRT]);
 
 	dims = readback->getDims();
-	return readback->capture();
+	return readback->capture(pixelsOut);
 }
 
-HRESULT Renderer::captureWindow(std::string* filenameOut)
+unsigned char* Renderer::captureWindow(Vec<size_t>& dims)
 {
-	CHAR wsz[1024];
+	std::vector<uint8_t> pixels;
+	if ( !captureWindowPixels(pixels, dims) || pixels.empty() )
+		return NULL;
+
+	// The caller owns the returned buffer
+	unsigned char* outData = new unsigned char[pixels.size()];
+	std::memcpy(outData, pixels.data(), pixels.size());
+
+	return outData;
+}
+
+long Renderer::captureWindow(std::string* filenameOut)
+{
+	char capturePath[1024];
 
 	++captureCounter;
 
-	memset(wsz, 0, sizeof(wsz));
-	sprintf_s(wsz, "%s\\%s_%05d.png", captureFilePath.c_str(),captureFileName.c_str(), captureCounter);
+	std::snprintf(capturePath, sizeof(capturePath), "%s\\%s_%05d.png", captureFilePath.c_str(), captureFileName.c_str(), captureCounter);
 
 	if (filenameOut!=NULL)
-		*filenameOut = wsz;
+		*filenameOut = capturePath;
 
 	Vec<size_t> dims;
-	uint8_t* bmpData = captureWindow(dims);
-	if (bmpData == NULL)
-		return E_FAIL;
+	std::vector<uint8_t> bmpData;
+	if ( !captureWindowPixels(bmpData, dims) || bmpData.empty() )
+		return -1;
 
 	// TODO: Seems like the capture volume alpha is like 0.5, should figure out why
 	// HACK: Just make sure whole image is alpha 1.0
-	const size_t pxsize = 4;
+	const size_t pxsize = ReadbackRenderTarget::pixelSize;
 	for (size_t i=0; i < dims.x*dims.y; ++i)
 	{
 		bmpData[pxsize*i+3] = 255;
 	}
 
-	// stbi_write_png returns non-zero on success (it is not an HRESULT)
-	int written = stbi_write_png(wsz, static_cast<int>(dims.x), static_cast<int>(dims.y), static_cast<int>(pxsize), bmpData, 0);
+	// stbi_write_png returns non-zero on success
+	int written = stbi_write_png(capturePath, static_cast<int>(dims.x), static_cast<int>(dims.y), static_cast<int>(pxsize), bmpData.data(), 0);
 
-	// The readback buffer is allocated by ReadbackRenderTarget::capture() and owned by the caller
-	delete[] bmpData;
-
-	return (written != 0) ? S_OK : E_FAIL;
+	return (written != 0) ? 0 : -1;
 }

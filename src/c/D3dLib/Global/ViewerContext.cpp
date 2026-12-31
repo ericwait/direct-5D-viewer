@@ -53,7 +53,8 @@ ViewerContext::~ViewerContext()
 	shutdownRenderResources();
 }
 
-long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle)
+long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle,
+	std::unique_ptr<IGpuDevice> device)
 {
 	// Never stack a second renderer on top of a live one
 	shutdownRenderResources();
@@ -62,16 +63,16 @@ long ViewerContext::initRenderResources(const std::string& rootDir, Vec<int> vie
 	Vec<float> look = Vec<float>(0.0f, 0.0f, 0.0f);
 	Vec<float> up = Vec<float>(0.0f, 1.0f, 0.0f);
 
-	renderer = std::make_unique<Renderer>(this);
-	HRESULT hr = renderer->init(rootDir, viewportSize, nativeWindowHandle);
-	if ( FAILED(hr) )
-		return hr;
+	renderer = std::make_unique<Renderer>(this, std::move(device));
+	long result = renderer->init(rootDir, viewportSize, nativeWindowHandle);
+	if ( result < 0 )
+		return result;
 
 	cameraDefaultMesh = std::make_unique<Camera>(eye, look, up, viewportSize);
 	cameraWidget = std::make_unique<OrthoCamera>(eye, look, up, viewportSize);
 	cameraText = std::make_unique<TextCamera>(eye, look, up, viewportSize);
 
-	return S_OK;
+	return 0;
 }
 
 void ViewerContext::shutdownRenderResources()

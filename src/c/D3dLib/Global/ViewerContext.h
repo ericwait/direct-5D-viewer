@@ -12,9 +12,10 @@
 #include "Global/Vec.h"
 #include "Messages/MessageQueue.h"
 #include "Messages/ReturnQueue.h"
+#include "Rhi/IGpuDevice.h"
 
-// The GPU headers still reach this header through Message.h and bring the
-// Windows min/max macros with them; keep those out of everything that follows.
+// Nothing in D3dLib includes an OS header, but a client may have included
+// Windows.h first; keep its min/max macros out of everything that follows.
 #undef max
 #undef min
 
@@ -53,9 +54,11 @@ public:
 
 	// Creates the renderer and cameras. nativeWindowHandle is the platform's
 	// opaque window handle (an HWND on Windows; may be null for a windowless
-	// composition swap chain). Returns a platform error code (an HRESULT on
-	// Windows): negative on failure.
-	long initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle);
+	// composition swap chain). device is the GPU backend to render through;
+	// null selects the platform default. Returns 0 on success and a negative
+	// value on failure.
+	long initRenderResources(const std::string& rootDir, Vec<int> viewportSize, void* nativeWindowHandle,
+		std::unique_ptr<IGpuDevice> device = nullptr);
 
 	// Destroys the renderer, cameras and per-frame polygon roots. Safe to call
 	// repeatedly and when nothing was ever initialized.

@@ -14,7 +14,8 @@
 #include "Global/Vec.h"
 #include "Global/Color.h"
 
-#include <d3d11.h>
+#include "Rhi/GpuTypes.h"
+
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -52,7 +53,8 @@ protected:
 	void cleanupMesh();
 
 	void loadShader(const std::string& shaderFile, const std::string& shaderFunc);
-	void initializeResources(UINT vertAccessFlags = 0, UINT indexAccessFlags = 0);
+	// dynamicVerts creates a vertex buffer that can be rewritten every frame
+	void initializeResources(bool dynamicVerts = false);
 	void updateCenterOfMass();
 
 	Vec<float> getCenterOfMass() const {return centerOfMass;}
@@ -66,7 +68,7 @@ protected:
 	// (and be destroyed) without a renderer, e.g. for headless geometry tests.
 	MeshPrimitive()
 		: renderer(NULL), numFaces(0), numVerts(0), vertShaderIdx(-1),
-		layout(VertexLayout::Types::P), vertexBuffer(NULL), indexBuffer(NULL)
+		layout(VertexLayout::Types::P)
 	{}
 
 
@@ -89,8 +91,8 @@ protected:
 
 	VertexLayout layout;
 
-	ID3D11Buffer* vertexBuffer;
-	ID3D11Buffer* indexBuffer;
+	GpuBufferHandle vertexBuffer;
+	GpuBufferHandle indexBuffer;
 };
 
 
@@ -118,6 +120,8 @@ public:
 	void updateResources();
 
 private:
+	// CPU staging copy of the interleaved vertices, uploaded by updateResources()
+	std::vector<uint8_t> stagedVerts;
 
 	int maxQuads;
 	int maxFaces;

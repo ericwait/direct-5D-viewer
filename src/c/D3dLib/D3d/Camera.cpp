@@ -164,7 +164,7 @@ OrthoCamera::OrthoCamera(Vec<float> cameraPositionIn, Vec<float> lookPositionIn,
 void OrthoCamera::updateProjectionTransform()
 {
 	float orthoHeight = 2.0;
-	float aspectRatio = ((FLOAT)viewportSize.x/(FLOAT)viewportSize.y);
+	float aspectRatio = ((float)viewportSize.x/(float)viewportSize.y);
 
 	float widgetPixSize = 40.0;
 	float widgetPixSpacing = 5.0;

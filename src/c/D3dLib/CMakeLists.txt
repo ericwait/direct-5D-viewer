@@ -13,6 +13,10 @@ set(D3dLib_SOURCES
     ${D3dLib_DIR}/D3d/VertexLayouts.cpp
     ${D3dLib_DIR}/D3d/VolumeInfo.cpp
 )
+# The render hardware interface: the only sources that touch a graphics API
+set(Rhi_SOURCES
+    ${D3dLib_DIR}/Rhi/Dx11Device.cpp
+)
 set(Global_SOURCES
     ${D3dLib_DIR}/Global/ViewerContext.cpp
     ${D3dLib_DIR}/Global/WidgetData.cpp
@@ -51,7 +55,7 @@ if(NOT Eigen3_FOUND)
 endif()
 
 # Library sources
-add_library(D3dLib STATIC ${D3dLib_SOURCES} ${Global_SOURCES} ${Messages_SOURCES})
+add_library(D3dLib STATIC ${D3dLib_SOURCES} ${Rhi_SOURCES} ${Global_SOURCES} ${Messages_SOURCES})
 
 # Include directories
 target_include_directories(D3dLib PUBLIC 
@@ -59,8 +63,9 @@ target_include_directories(D3dLib PUBLIC
     ${Thirdparty_DIR}
 )
 
-# Link necessary libraries
-target_link_libraries(D3dLib d3dcompiler d3d11 Eigen3::Eigen)
+# Link necessary libraries. The GPU backend names its own system libraries
+# (see Rhi/), so none are listed here.
+target_link_libraries(D3dLib Eigen3::Eigen)
 
 # Set compile options
 target_compile_definitions(D3dLib PRIVATE

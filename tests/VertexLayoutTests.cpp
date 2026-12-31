@@ -104,23 +104,63 @@ TEST_CASE(VertexLayout, NameAndInputDescriptionMatchLayout)
 	VertexLayout ptcc(VertexLayout::Types::PTCC);
 	CHECK_EQ(ptcc.getName(), std::string("PTCC"));
 
-	const std::vector<D3D11_INPUT_ELEMENT_DESC>& desc = ptcc.getLayoutDesc();
+	const std::vector<GpuVertexAttribute>& desc = ptcc.getLayoutDesc();
 	REQUIRE(desc.size() == 4);
 
 	const char* expectedSemantic[] = {"POSITION", "TEXCOORD", "COLOR", "COLOR"};
-	const UINT expectedSemanticIdx[] = {0, 0, 0, 1};
-	const UINT expectedOffset[] = {0, 12, 24, 40};
-	const DXGI_FORMAT expectedFormat[] = {DXGI_FORMAT_R32G32B32_FLOAT, DXGI_FORMAT_R32G32B32_FLOAT,
-		DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT};
+	const uint32_t expectedSemanticIdx[] = {0, 0, 0, 1};
+	const uint32_t expectedFloatCount[] = {3, 3, 4, 4};
+	const uint32_t expectedOffset[] = {0, 12, 24, 40};
 
 	for ( size_t i = 0; i < desc.size(); ++i )
 	{
-		CHECK_EQ(std::string(desc[i].SemanticName), std::string(expectedSemantic[i]));
-		CHECK_EQ(desc[i].SemanticIndex, expectedSemanticIdx[i]);
-		CHECK_EQ(desc[i].AlignedByteOffset, expectedOffset[i]);
-		CHECK(desc[i].Format == expectedFormat[i]);
-		CHECK(desc[i].InputSlotClass == D3D11_INPUT_PER_VERTEX_DATA);
+		REQUIRE(desc[i].semantic != nullptr);
+		CHECK_EQ(std::string(desc[i].semantic), std::string(expectedSemantic[i]));
+		CHECK_EQ(desc[i].semanticIndex, expectedSemanticIdx[i]);
+		CHECK_EQ(desc[i].floatCount, expectedFloatCount[i]);
+		CHECK_EQ(desc[i].byteOffset, expectedOffset[i]);
 	}
+
+	// The description is shared by every layout of the same type
+	CHECK(&VertexLayout(VertexLayout::Types::PTCC).getLayoutDesc() == &desc);
+}
+
+TEST_CASE(VertexLayout, InputDescriptionsCoverEveryLayoutWithoutGaps)
+{
+	const VertexLayout::Types allTypes[] = {
+		VertexLayout::Types::P, VertexLayout::Types::PN, VertexLayout::Types::PT, VertexLayout::Types::PNT,
+		VertexLayout::Types::PNC, VertexLayout::Types::PTC, VertexLayout::Types::PTCC, VertexLayout::Types::PNTC,
+		VertexLayout::Types::PNTCC};
+
+	for ( VertexLayout::Types type : allTypes )
+	{
+		VertexLayout layout(type);
+		const std::vector<GpuVertexAttribute>& desc = layout.getLayoutDesc();
+
+		// One entry per attribute named by the layout, e.g. "PNC" has three
+		CHECK_EQ(desc.size(), layout.getName().size());
+		REQUIRE(!desc.empty());
+		CHECK_EQ(std::string(desc[0].semantic), std::string("POSITION"));
+
+		// Attributes are packed back to back and add up to the vertex size
+		uint32_t expectedOffset = 0;
+		for ( const GpuVertexAttribute& attr : desc )
+		{
+			CHECK_EQ(attr.byteOffset, expectedOffset);
+			CHECK(attr.floatCount == 3 || attr.floatCount == 4);
+			expectedOffset += attr.floatCount * uint32_t(sizeof(float));
+		}
+
+		CHECK_EQ(size_t(expectedOffset), layout.getVertSize());
+	}
+
+	// A back color is the second COLOR semantic
+	const std::vector<GpuVertexAttribute>& pntcc = VertexLayout(VertexLayout::Types::PNTCC).getLayoutDesc();
+	REQUIRE(pntcc.size() == 5);
+	CHECK_EQ(std::string(pntcc[3].semantic), std::string("COLOR"));
+	CHECK_EQ(pntcc[3].semanticIndex, uint32_t(0));
+	CHECK_EQ(std::string(pntcc[4].semantic), std::string("COLOR"));
+	CHECK_EQ(pntcc[4].semanticIndex, uint32_t(1));
 }
 
 TEST_CASE(VertexLayout, SliceIntoLayoutInterleavesPNC)

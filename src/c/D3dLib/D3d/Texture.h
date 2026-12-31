@@ -1,6 +1,7 @@
 #pragma once
 
 #include "D3d/Renderer.h"
+#include "Rhi/GpuTypes.h"
 #include "stb_truetype.h"
 
 #include <vector>
@@ -8,8 +9,8 @@
 class Texture
 {
 public:
-	virtual ID3D11SamplerState* getSampler() = 0;
-	virtual ID3D11ShaderResourceView* getShaderResource() = 0;
+	virtual GpuSamplerHandle getSampler() = 0;
+	virtual GpuTextureHandle getTexture() = 0;
 
 	virtual ~Texture(){}
 
@@ -26,8 +27,8 @@ class ConstTextureBase : public Texture
 protected:
 	ConstTextureBase(Renderer* rendererIn);
 
-	virtual ID3D11SamplerState* getSampler() { return samplerState; }
-	virtual ID3D11ShaderResourceView* getShaderResource() { return resourceView; }
+	virtual GpuSamplerHandle getSampler() { return sampler; }
+	virtual GpuTextureHandle getTexture() { return texture; }
 	virtual ~ConstTextureBase();
 
 private:
@@ -36,8 +37,8 @@ private:
 protected:
 	Renderer* renderer;
 
-	ID3D11ShaderResourceView* resourceView;
-	ID3D11SamplerState* samplerState;
+	GpuTextureHandle texture;
+	GpuSamplerHandle sampler;
 };
 
 

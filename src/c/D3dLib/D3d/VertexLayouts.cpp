@@ -1,15 +1,11 @@
 #include "D3d/VertexLayouts.h"
 
+#include <cstring>
+
 const std::string VertexLayout::semantic[Attributes::ATTR_END] = {"POSITION","NORMAL","TEXCOORD","COLOR","COLOR"};
 const uint32_t VertexLayout::semanticIdx[Attributes::ATTR_END] ={0,0,0,0,1};
 
-const DXGI_FORMAT VertexLayout::format[Attributes::ATTR_END] = 
-		{DXGI_FORMAT_R32G32B32_FLOAT,
-		DXGI_FORMAT_R32G32B32_FLOAT,
-		DXGI_FORMAT_R32G32B32_FLOAT,
-		DXGI_FORMAT_R32G32B32A32_FLOAT,
-		DXGI_FORMAT_R32G32B32A32_FLOAT};
-
+// Number of floats in each attribute
 const uint32_t VertexLayout::elems[Attributes::ATTR_END] = {3,3,3,4,4};
 
 const std::map<VertexLayout::Types, VertexLayout::Info> VertexLayout::layoutInfo =
@@ -35,14 +31,11 @@ VertexLayout::Info::Info(VertexLayout::Types layout, const std::string& name)
 
 		offsets[i] = accumOffset;
 
-		D3D11_INPUT_ELEMENT_DESC newDesc;
-		newDesc.SemanticName = semantic[i].c_str();
-		newDesc.SemanticIndex = semanticIdx[i];
-		newDesc.Format = format[i];
-		newDesc.InputSlot = 0;
-		newDesc.AlignedByteOffset = offsets[i];
-		newDesc.InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
-		newDesc.InstanceDataStepRate = 0;
+		GpuVertexAttribute newDesc;
+		newDesc.semantic = semantic[i].c_str();
+		newDesc.semanticIndex = semanticIdx[i];
+		newDesc.floatCount = elems[i];
+		newDesc.byteOffset = (uint32_t)offsets[i];
 
 		inputLayout.push_back(newDesc);
 
@@ -89,7 +82,7 @@ const std::string& VertexLayout::getName()
 	return layoutInfo.at(layoutType).name;
 }
 
-const std::vector<D3D11_INPUT_ELEMENT_DESC>& VertexLayout::getLayoutDesc()
+const std::vector<GpuVertexAttribute>& VertexLayout::getLayoutDesc()
 {
 	return layoutInfo.at(layoutType).inputLayout;
 }

@@ -1,30 +1,28 @@
 #include "D3d/RenderTarget.h"
+#include "Rhi/IGpuDevice.h"
+#include "Global/ErrorMsg.h"
+
+#include <stdexcept>
 
 
-const DXGI_FORMAT SwapChainTarget::format = DXGI_FORMAT_B8G8R8A8_UNORM;
-const UINT SwapChainTarget::chainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+const GpuTextureFormat SwapChainTarget::format = GpuTextureFormat::BGRA8Unorm;
 
 
-SwapChainTarget::SwapChainTarget(Renderer* rendererIn, HWND hWnd, size_t width, size_t height)
-	: renderer(rendererIn), dims(Vec<size_t>(width,height,1)), renderTarget(NULL)
+SwapChainTarget::SwapChainTarget(Renderer* rendererIn, void* nativeWindowHandle, size_t width, size_t height)
+	: renderer(rendererIn), dims(Vec<size_t>(width,height,1))
 {
-	swapChain = renderer->createSwapChain(hWnd, dims, false, format, chainFlags);
-	initRenderTarget();
+	swapChain = renderer->getDevice()->createSwapChain(nativeWindowHandle, (uint32_t)dims.x, (uint32_t)dims.y, format);
+	if ( !swapChain )
+		throw std::runtime_error("Unable to create swap chain!");
+
+	if ( !getRenderTarget() )
+		throw std::runtime_error("Unable to get swap-chain back buffer!");
 }
 
-void SwapChainTarget::initRenderTarget()
+GpuRenderTargetHandle SwapChainTarget::getRenderTarget()
 {
-	HRESULT hr;
-
-	ID3D11Texture2D* backBuffer = NULL;
-	hr = swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)&backBuffer);
-	if( FAILED(hr) )
-		throw std::runtime_error("Unable to get swap-chain back buffer!");
-
-	// Create a render target view using the swapchain's back buffer
-	renderTarget = renderer->createRenderTargetView(backBuffer);
-
-	SAFE_RELEASE(backBuffer);
+	// The back-buffer target is owned by the swap chain and survives resizes
+	return renderer->getDevice()->getSwapChainRenderTarget(swapChain);
 }
 
 void SwapChainTarget::resizeTarget(size_t width, size_t height)
@@ -35,30 +33,31 @@ void SwapChainTarget::resizeTarget(size_t width, size_t height)
 
 	dims = newDims;
 
-	// Release all direct and indirect references to backbuffers
-	SAFE_RELEASE(renderTarget);
-
-	swapChain->ResizeBuffers(2, dims.x, dims.y, format, chainFlags);
-
-	// Reinitialize render target view and backbuffer surface
-	initRenderTarget();
+	// The device releases its back-buffer references, resizes, and rebuilds the target
+	if ( !renderer->getDevice()->resizeSwapChain(swapChain, (uint32_t)dims.x, (uint32_t)dims.y) )
+		sendErrMessage(renderer->getContext(), "Unable to resize swap chain!");
 }
 
-void SwapChainTarget::present(UINT syncInterval, UINT flags) const
+void SwapChainTarget::present(uint32_t syncInterval) const
 {
-	swapChain->Present(syncInterval, flags);
+	renderer->getDevice()->presentSwapChain(swapChain, syncInterval);
 }
 
 SwapChainTarget::~SwapChainTarget()
 {
-	SAFE_RELEASE(renderTarget);
-	SAFE_RELEASE(swapChain);
+	if ( swapChain )
+		renderer->getDevice()->destroySwapChain(swapChain);
+
+	swapChain = GpuSwapChainHandle();
 }
 
 
 
+const GpuTextureFormat ReadbackRenderTarget::format = GpuTextureFormat::RGBA8Unorm;
+
+
 ReadbackRenderTarget::ReadbackRenderTarget(Renderer* rendererIn, size_t width, size_t height)
-	: renderer(rendererIn), dims(Vec<size_t>(width, height, 1)), renderSurface(NULL), stagingSurface(NULL), renderTarget(NULL)
+	: renderer(rendererIn), dims(Vec<size_t>(width, height, 1))
 {
 	bool created = createBuffers();
 	if ( !created )
@@ -72,74 +71,34 @@ ReadbackRenderTarget::~ReadbackRenderTarget()
 
 bool ReadbackRenderTarget::clearBuffers()
 {
-	SAFE_RELEASE(renderSurface);
-	SAFE_RELEASE(stagingSurface);
+	if ( renderTarget )
+		renderer->getDevice()->destroyRenderTarget(renderTarget);
 
-	SAFE_RELEASE(renderTarget);
+	renderTarget = GpuRenderTargetHandle();
 
 	return true;
 }
 
 bool ReadbackRenderTarget::createBuffers()
 {
-	UINT iMipCount = 1;
-	UINT BitSize = 0;
+	// The device pairs the render surface with a CPU-readable staging copy
+	renderTarget = renderer->getDevice()->createReadbackTarget((uint32_t)dims.x, (uint32_t)dims.y, format);
 
-	// Shared description info
-	D3D11_TEXTURE2D_DESC desc;
-	desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	desc.Width = (unsigned int)dims.x;
-	desc.Height = (unsigned int)dims.y;
-	desc.MipLevels = iMipCount;
-	desc.ArraySize = 1;
-	desc.SampleDesc.Count = 1;
-	desc.SampleDesc.Quality = 0;
-	desc.Usage = D3D11_USAGE_DEFAULT;
-	desc.BindFlags = 0;
-	desc.CPUAccessFlags = 0;
-	desc.MiscFlags = 0;
-
-	// Render-texture descriptor
-	D3D11_TEXTURE2D_DESC renderDesc(desc);
-	renderDesc.Usage = D3D11_USAGE_DEFAULT;
-	renderDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
-	renderDesc.CPUAccessFlags = 0;
-
-	// Readback staging texture descriptor
-	D3D11_TEXTURE2D_DESC stagingDesc(desc);
-	stagingDesc.Usage = D3D11_USAGE_STAGING;
-	stagingDesc.BindFlags = 0;
-	stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-
-
-	renderSurface = renderer->createTexture2D(&renderDesc, NULL);
-	if ( !renderSurface )
-		return false;
-
-	renderTarget = renderer->createRenderTargetView(renderSurface);
-	if ( !renderTarget )
-		return false;
-
-	stagingSurface = renderer->createTexture2D(&stagingDesc, NULL);
-	if ( !stagingSurface )
-		return false;
-
-	return true;
+	return (bool)renderTarget;
 }
 
 void ReadbackRenderTarget::resizeTarget(size_t width, size_t height)
 {
 	dims = Vec<size_t>(width, height, 1);
 	clearBuffers();
-	createBuffers();
+	if ( !createBuffers() )
+		sendErrMessage(renderer->getContext(), "Unable to resize readback texture!");
 }
 
-unsigned char* ReadbackRenderTarget::capture()
+bool ReadbackRenderTarget::capture(std::vector<uint8_t>& pixelsOut)
 {
-	unsigned char* outData = new unsigned char[4*dims.product()];
+	if ( !renderer->getDevice()->readbackRenderTarget(renderTarget, pixelsOut) )
+		return false;
 
-	renderer->stageResource(stagingSurface, renderSurface);
-	renderer->readSurface(outData, stagingSurface, dims, 4);
-
-	return outData;
+	return pixelsOut.size() == pixelSize * dims.product();
 }

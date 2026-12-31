@@ -11,13 +11,13 @@
 #include "D3d/EigenHelpers.h"
 
 Material::Material(Renderer* rendererIn)
-	: renderer(rendererIn), shaderIdx(-1), rasterState(NULL)
+	: renderer(rendererIn), shaderIdx(-1)
 {
 	setMaterialProps(false, CullMode::CullNone, true);
 }
 
 Material::Material(Renderer* rendererIn, std::shared_ptr<MaterialParameters> sharedParams)
-	: renderer(rendererIn), shaderIdx(-1), rasterState(NULL), params(sharedParams)
+	: renderer(rendererIn), shaderIdx(-1), params(sharedParams)
 {
 	setMaterialProps(false, CullMode::CullNone, true);
 }
@@ -70,17 +70,17 @@ void Material::bindConstants()
 
 void Material::bindTextures()
 {
-	std::vector<ID3D11SamplerState*> samplers;
-	std::vector<ID3D11ShaderResourceView*> resources;
+	std::vector<GpuSamplerHandle> samplers;
+	std::vector<GpuTextureHandle> resources;
 
+	// A slot with nothing attached binds empty handles (unbinding that slot)
 	for ( int i=0; i < textures.size(); ++i )
 	{
-		samplers.push_back(textures[i]->getSampler());
-		resources.push_back(textures[i]->getShaderResource());
+		samplers.push_back(textures[i] ? textures[i]->getSampler() : GpuSamplerHandle());
+		resources.push_back(textures[i] ? textures[i]->getTexture() : GpuTextureHandle());
 	}
 
-	renderer->setPixelShaderResourceViews(0, (int)resources.size(), resources.data());
-	renderer->setPixelShaderTextureSamplers(0, (int)samplers.size(), samplers.data());
+	renderer->setPixelShaderTextures(0, (int)resources.size(), resources.data(), samplers.data());
 }
 
 void Material::setMaterialProps(bool wireframe, CullMode cullMode, bool depthTest)
@@ -94,7 +94,7 @@ void Material::setMaterialProps(bool wireframe, CullMode cullMode, bool depthTes
 
 void Material::updateRasterState()
 {
-	rasterState	= renderer->getRasterizerState(wireframe, (D3D11_CULL_MODE)cullMode);
+	rasterState	= renderer->getRasterizerState(wireframe, (GpuCullMode)cullMode);
 	depthStencilState = renderer->getDepthStencilState(testDepth);
 }
 

@@ -47,8 +47,8 @@ namespace
 		size_t getNumVerts() const { return numVerts; }
 		int getVertShaderIdx() const { return vertShaderIdx; }
 		VertexLayout::Types getLayoutType() { return layout.getType(); }
-		ID3D11Buffer* getVertexBuffer() const { return vertexBuffer; }
-		ID3D11Buffer* getIndexBuffer() const { return indexBuffer; }
+		GpuBufferHandle getVertexBuffer() const { return vertexBuffer; }
+		GpuBufferHandle getIndexBuffer() const { return indexBuffer; }
 		size_t getFaceCount() const { return faces.size(); }
 		size_t getVertexCount() const { return vertices.size(); }
 	};
@@ -83,8 +83,8 @@ TEST_CASE(MeshPrimitive, DefaultConstructorInitializesEveryMember)
 	CHECK_EQ(mesh->getNumVerts(), size_t(0));
 	CHECK_EQ(mesh->getVertShaderIdx(), -1);
 	CHECK(mesh->getLayoutType() == VertexLayout::Types::P);
-	CHECK(mesh->getVertexBuffer() == nullptr);
-	CHECK(mesh->getIndexBuffer() == nullptr);
+	CHECK(!mesh->getVertexBuffer());
+	CHECK(!mesh->getIndexBuffer());
 	CHECK_EQ(mesh->getFaceCount(), size_t(0));
 	CHECK_EQ(mesh->getVertexCount(), size_t(0));
 	checkVecNear(mesh->getCenterOfMass(), 0.0f, 0.0f, 0.0f);

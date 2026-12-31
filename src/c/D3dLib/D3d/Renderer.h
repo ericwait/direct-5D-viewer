@@ -10,9 +10,7 @@
 #pragma once
 #include "Global/Vec.h"
 #include "D3d/VertexLayouts.h"
-
-#include <d3d11.h>
-#include <DXGI1_2.h>
+#include "Rhi/IGpuDevice.h"
 
 #include <Eigen/Dense>
 
@@ -71,12 +69,6 @@ enum DepthTargetTypes
 	NumDT
 };
 
-enum InterpTypes
-{
-	Nearest = 0,
-	Linear = 1
-};
-
 class Renderer
 {
 	friend class TextRenderer;
@@ -106,15 +98,27 @@ public:
 	// ctx is the viewer this renderer belongs to (non-owning). It supplies the
 	// cameras and receives error/status messages. It may be null, in which case
 	// nothing is reported and camera-dependent passes are skipped.
-	explicit Renderer(ViewerContext* ctx = nullptr);
+	//
+	// device is the GPU backend to draw through. Null selects the platform's
+	// default device, created in init(). The renderer owns the device and
+	// initializes it.
+	explicit Renderer(ViewerContext* ctx = nullptr, std::unique_ptr<IGpuDevice> device = nullptr);
 	~Renderer();
+
+	Renderer(const Renderer&) = delete;
+	Renderer& operator=(const Renderer&) = delete;
 
 //////////////////////////////////////////////////////////////////////////
 // Class setup including getters and setters
 //////////////////////////////////////////////////////////////////////////
 	// nativeWindowHandle is the platform's opaque window handle (an HWND on
 	// Windows). Null creates a windowless composition swap chain.
-	HRESULT init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle = nullptr);
+	// Returns 0 on success and -1 on failure.
+	long init(std::string rootDir, Vec<int> viewportSizeIn, void* nativeWindowHandle = nullptr);
+
+	// The GPU backend every render resource of this renderer lives on. Null
+	// until init() when no device was injected.
+	IGpuDevice* getDevice() const { return gpuDevice.get(); }
 
 //Setters
 	void setRendering(bool rendering){isRendering = rendering;}
@@ -136,10 +140,9 @@ public:
 	void resizeViewPort(Vec<int> sizeIn, TargetChains selectChain = TargetChains::Screen);
 	void flushContext();
 
-	void updateShaderParams(const void* params, ID3D11Buffer* buffer);
-	void setPixelShaderConsts(ID3D11Buffer* buffer);
-	void setPixelShaderResourceViews(int startIdx, int length, ID3D11ShaderResourceView** shaderResourceView);
-	void setPixelShaderTextureSamplers(int startIdx, int length, ID3D11SamplerState** samplerState);
+	void updateShaderParams(const void* params, size_t size, GpuBufferHandle buffer);
+	void setPixelShaderConsts(GpuBufferHandle buffer);
+	void setPixelShaderTextures(int startIdx, int length, const GpuTextureHandle* textures, const GpuSamplerHandle* samplers);
 
 	void initVolumeInfo(int numFrames, int numChannels, Vec<size_t> dims, Vec<float> physSize, bool columnMajor);
 
@@ -180,7 +183,11 @@ public:
 
 	int getPolygon(Vec<float> pnt, Vec<float> direction);
 	float getClipChunkPercent(){return clipChunkPercent;}
-	HRESULT captureWindow(std::string* filenameOut);
+	// Renders the capture chain and writes it to the next numbered PNG.
+	// Returns 0 on success and -1 on failure.
+	long captureWindow(std::string* filenameOut);
+	// Renders the capture chain and returns its RGBA pixels in a new[] buffer
+	// that the caller owns (null on failure).
 	unsigned char* captureWindow(Vec<size_t>& dims);
 
 	std::string getDllDir() { return dllRoot; }
@@ -214,27 +221,19 @@ public:
 //////////////////////////////////////////////////////////////////////////
 // Resource setup for external classes
 //////////////////////////////////////////////////////////////////////////
-	HRESULT createVertexBuffer(UINT accessFlags, D3D11_USAGE usage, size_t bufferSize, const void* initData, ID3D11Buffer** vertexBufferOut);
-	HRESULT createIndexBuffer(UINT accessFlags, D3D11_USAGE usage, const std::vector<Vec<unsigned int>>& faces, ID3D11Buffer** indexBufferOut);
-	HRESULT createConstantBuffer(size_t size, ID3D11Buffer** constBufferOut);
+	// These return an empty handle on failure (and without a device). Textures,
+	// samplers and render/depth targets are created directly on getDevice().
+	GpuBufferHandle createVertexBuffer(GpuBufferAccess access, size_t bufferSize, const void* initData);
+	GpuBufferHandle createIndexBuffer(GpuBufferAccess access, const std::vector<Vec<unsigned int>>& faces);
+	GpuBufferHandle createConstantBuffer(size_t size);
 
-	HRESULT lockBuffer(ID3D11Buffer* buffer, D3D11_MAP mapType, D3D11_MAPPED_SUBRESOURCE& outResource);
-	void releaseBuffer(ID3D11Buffer* buffer);
+	// Rewrites the start of a DynamicWrite buffer
+	bool updateDynamicBuffer(GpuBufferHandle buffer, const void* data, size_t size);
+	void destroyBuffer(GpuBufferHandle buffer);
 
-	IDXGISwapChain1* createSwapChain(void* nativeWindowHandle, Vec<size_t> dims, bool stereo, DXGI_FORMAT format, UINT flags);
-
-	ID3D11SamplerState* createSamplerState(InterpTypes interpType);
-	ID3D11ShaderResourceView* createShaderResourceView(ID3D11Resource* textureResource);
-	ID3D11RenderTargetView* createRenderTargetView(ID3D11Resource* textureResource);
-	ID3D11DepthStencilView* createDepthTargetView(ID3D11Resource* textureResource);
-	ID3D11Texture2D* createTexture2D(D3D11_TEXTURE2D_DESC* desc, D3D11_SUBRESOURCE_DATA* initData = NULL);
-	ID3D11Texture3D* createTexture3D(D3D11_TEXTURE3D_DESC* desc, D3D11_SUBRESOURCE_DATA* initData = NULL);
-
-	void stageResource(ID3D11Texture2D* stageTexture, ID3D11Texture2D* renderTexture);
-	void readSurface(unsigned char* outBuffer, ID3D11Texture2D* texture, Vec<size_t> dims, size_t pixelSize);
-
-	ID3D11RasterizerState* getRasterizerState(bool wireframe, D3D11_CULL_MODE cullFaces);
-	ID3D11DepthStencilState* getDepthStencilState(bool depthTest);
+	// Pipeline states are cached and owned by the device
+	GpuRasterStateHandle getRasterizerState(bool wireframe, GpuCullMode cullFaces);
+	GpuDepthStateHandle getDepthStencilState(bool depthTest);
 
 	void detachTargets();
 	void attachTargets(TargetChains chain, RenderTargetTypes rt, DepthTargetTypes dt);
@@ -247,37 +246,40 @@ public:
 	float BackClipPos() const;
 	void BackClipPos(float val);
 private:
-	HRESULT initDevice();
-	HRESULT initDepthStencils();
-	HRESULT initRenderTargets(void* nativeWindowHandle);
-	HRESULT resetViewPort(TargetChains selectChain);
-	void createBlendState();
-	
+	bool initDevice();
+	void initDepthStencils();
+	void initRenderTargets(void* nativeWindowHandle);
+	void resetViewPort(TargetChains selectChain);
+
 	void releaseDepthStencils();
 	void releaseRenderTargets();
-	void releaseMaterialStates();
 	void releaseDevice();
 
 	void initFallbackShaders();
 	void updateVertexShader(int entryIdx);
 	void updatePixelShader(int entryIdx);
 
-	void setVertexShader(ID3D11VertexShader* shader, ID3D11InputLayout* layout);
-	void setRasterizerState(ID3D11RasterizerState* rasterState);
-	void setPixelShader(ID3D11PixelShader* shader);
-	void setDepthStencilState(ID3D11DepthStencilState* depthStencilState);
-	void setGeometry(VertexLayout layoutInfo, ID3D11Buffer* vertexBuffer, ID3D11Buffer* indexBuffer);
+	void setVertexShader(GpuVertexShaderHandle shader);
+	void setRasterizerState(GpuRasterStateHandle rasterState);
+	void setPixelShader(GpuPixelShaderHandle shader);
+	void setDepthStencilState(GpuDepthStateHandle depthStencilState);
+	void setGeometry(VertexLayout layoutInfo, GpuBufferHandle vertexBuffer, GpuBufferHandle indexBuffer);
 	void drawTriangles(size_t numFaces);
 
-	HRESULT compileVertexShader(const std::string& filename, const std::string& functionName,
-		const std::map<std::string, std::string>& variables, const std::vector<D3D11_INPUT_ELEMENT_DESC>& layoutDesc,
-		ID3D11VertexShader** vertexShaderOut, ID3D11InputLayout** vertexLayoutOut);
+	// These return an empty handle (after reporting the compiler output) on failure
+	GpuVertexShaderHandle compileVertexShader(const std::string& filename, const std::string& functionName,
+		const std::map<std::string, std::string>& variables, const std::vector<GpuVertexAttribute>& layoutDesc);
 
-	HRESULT compilePixelShader(const std::string& filename, const std::string& functionName,
-		const std::map<std::string, std::string>& variables, ID3D11PixelShader** pixelShaderOut);
+	GpuPixelShaderHandle compilePixelShader(const std::string& filename, const std::string& functionName,
+		const std::map<std::string, std::string>& variables);
 
 	std::string preprocessShader(const std::string& shader, const std::map<std::string, std::string>& repVars);
-	ID3DBlob* compileShaderFile(const std::string& filename, const std::string& entryFunction, const std::string& shaderModel, const std::map<std::string, std::string>& repVars);
+	// Reads a shader file and substitutes its $variables
+	std::string loadShaderSource(const std::string& filename, const std::map<std::string, std::string>& repVars);
+	void reportShaderError(const std::string& filename, const std::string& errText);
+
+	// Renders the capture chain and reads it back as RGBA rows
+	bool captureWindowPixels(std::vector<uint8_t>& pixelsOut, Vec<size_t>& dims);
 
 	void renderNode(const Camera* camera, const GraphicObjectNode* node, float frontClip=-10, float backClip=10);
 
@@ -294,6 +296,12 @@ private:
 
 
 	//Member variables 
+
+	// Declared first so it is destroyed last: every other member that owns a
+	// GPU handle must be able to release it through this device.
+	std::unique_ptr<IGpuDevice> gpuDevice;
+	bool deviceReady;
+
 	ViewerContext* context;
 
 	bool isDirty;
@@ -310,17 +318,9 @@ private:
 
     VolumeInfo* volInfo;
 
-	D3D_FEATURE_LEVEL renderFeatureLevel;
-
-	ID3D11Device* renderDevice;
-	ID3D11DeviceContext* renderContext;
-	IDXGIFactory2* renderFactory;
-
-	ID3D11BlendState* blendState;
-
-	ID3D11Buffer* vertexShaderConstBuffer;
-	ID3D11VertexShader* boundVertexShader;
-	ID3D11PixelShader* boundPixelShader;
+	GpuBufferHandle vertexShaderConstBuffer;
+	GpuVertexShaderHandle boundVertexShader;
+	GpuPixelShaderHandle boundPixelShader;
 	
 	std::map<std::string,int> pixelShaderMap;
 	std::map<std::string,int> vertexShaderMap;
@@ -337,8 +337,8 @@ private:
 
 		VertexLayout layoutInfo;
 
-		ID3D11VertexShader* shader;
-		ID3D11InputLayout* layout;
+		// Carries its vertex input layout with it
+		GpuVertexShaderHandle shader;
 	};
 
 	struct PixelShaderEntry
@@ -351,15 +351,14 @@ private:
 		std::string entryFunc;
 		std::map<std::string,std::string> vars;
 
-		ID3D11PixelShader* shader;
+		GpuPixelShaderHandle shader;
 	};
 
 	std::vector<VertexShaderEntry> vertexShaderRegistry;
 	std::vector<PixelShaderEntry> pixelShaderRegistry;
 
-	std::map<VertexLayout::Types, ID3D11VertexShader*> fallbackVSs;
-	std::map<VertexLayout::Types, ID3D11InputLayout*> fallbackLayouts;
-	ID3D11PixelShader* fallbackPS;
+	std::map<VertexLayout::Types, GpuVertexShaderHandle> fallbackVSs;
+	GpuPixelShaderHandle fallbackPS;
 
 	// Scene objects
 	//TODO: Should probably put cameras in the scene
@@ -397,7 +396,4 @@ private:
 private:
 	std::shared_ptr<RenderTarget> renderChains[TargetChains::NumTC][RenderTargetTypes::NumRT];
 	std::shared_ptr<DepthTarget> depthChains[TargetChains::NumTC][DepthTargetTypes::NumDT];
-
-	std::map<unsigned int,ID3D11DepthStencilState*> depthStencilStates;
-	std::map<unsigned int,ID3D11RasterizerState*> rasterStates;
 };

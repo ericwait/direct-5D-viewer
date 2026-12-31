@@ -13,6 +13,7 @@
 
 #include "D3d/MaterialParams.h"
 #include "D3d/Texture.h"
+#include "Rhi/GpuTypes.h"
 
 #include <Eigen/Dense>
 #include <memory>
@@ -22,6 +23,7 @@ class Material
 	typedef void ParamType;
 
 public:
+	// Values match GpuCullMode
 	enum CullMode
 	{
 		CullNone = 1,
@@ -79,8 +81,9 @@ private:
 
 	int shaderIdx;
 
-	ID3D11RasterizerState* rasterState;
-	ID3D11DepthStencilState* depthStencilState;
+	// Cached pipeline states, owned by the GPU device
+	GpuRasterStateHandle rasterState;
+	GpuDepthStateHandle depthStencilState;
 };
 
 

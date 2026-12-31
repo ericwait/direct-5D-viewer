@@ -37,7 +37,7 @@ const Vec<float> MeshPrimitive::unitQuadNorms[4] =
 
 
 MeshPrimitive::MeshPrimitive(Renderer* rendererIn, VertexLayout::Types layoutType, const std::string& shaderFile, const std::string& shaderFunc)
-	: renderer(rendererIn), layout(layoutType), vertShaderIdx(-1), vertexBuffer(NULL), indexBuffer(NULL)
+	: renderer(rendererIn), layout(layoutType), vertShaderIdx(-1)
 {
 	loadShader(shaderFile,shaderFunc);
 }
@@ -68,8 +68,17 @@ void MeshPrimitive::cleanupMesh()
 {
 	numFaces = 0;
 
-	SAFE_RELEASE(vertexBuffer);
-	SAFE_RELEASE(indexBuffer);
+	if ( renderer != NULL )
+	{
+		if ( vertexBuffer )
+			renderer->destroyBuffer(vertexBuffer);
+
+		if ( indexBuffer )
+			renderer->destroyBuffer(indexBuffer);
+	}
+
+	vertexBuffer = GpuBufferHandle();
+	indexBuffer = GpuBufferHandle();
 }
 
 void MeshPrimitive::loadShader(const std::string& shaderFile, const std::string& shaderFunc)
@@ -77,15 +86,14 @@ void MeshPrimitive::loadShader(const std::string& shaderFile, const std::string&
 	vertShaderIdx = renderer->registerVertexShader(shaderFile,shaderFunc, layout);
 }
 
-void MeshPrimitive::initializeResources(UINT vertAccessFlags, UINT indexAccessFlags)
+void MeshPrimitive::initializeResources(bool dynamicVerts)
 {
 	cleanupMesh();
 
 	numFaces = faces.size();
 	numVerts = vertices.size();
 
-	D3D11_USAGE vertUsage = (( vertAccessFlags != 0 ) ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE);
-	D3D11_USAGE indexUsage = (( indexAccessFlags != 0 ) ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE);
+	GpuBufferAccess vertAccess = (( dynamicVerts ) ? GpuBufferAccess::DynamicWrite : GpuBufferAccess::Immutable);
 
 	void* initData = layout.allocLayout(numVerts);
 
@@ -101,14 +109,14 @@ void MeshPrimitive::initializeResources(UINT vertAccessFlags, UINT indexAccessFl
 		layout.sliceIntoLayout(initData, VertexLayout::Attributes::Color, numVerts, (float*)(colors.data()));
 
 	size_t bufferSize = numVerts * layout.getVertSize();
-	HRESULT hr = renderer->createVertexBuffer(vertAccessFlags, vertUsage, bufferSize, initData, &vertexBuffer);
+	vertexBuffer = renderer->createVertexBuffer(vertAccess, bufferSize, initData);
 	delete[] static_cast<uint8_t*>(initData);
-	if (FAILED(hr))
-		sendHrErrMessage(renderer->getContext(), hr);
+	if ( !vertexBuffer )
+		sendErrMessage(renderer->getContext(), "Unable to create vertex buffer!");
 
-	hr = renderer->createIndexBuffer(indexAccessFlags, indexUsage, faces, &indexBuffer);
-	if (FAILED(hr))
-		sendHrErrMessage(renderer->getContext(), hr);
+	indexBuffer = renderer->createIndexBuffer(GpuBufferAccess::Immutable, faces);
+	if ( !indexBuffer )
+		sendErrMessage(renderer->getContext(), "Unable to create index buffer!");
 }
 
 void MeshPrimitive::updateCenterOfMass()
@@ -246,7 +254,7 @@ TextQuads::TextQuads(Renderer* renderer, size_t maxQuads)
 		faces[2 * i + 1] = unitQuadIdx[1] + 4 * i;
 	}
 
-	initializeResources(D3D11_CPU_ACCESS_WRITE);
+	initializeResources(true);
 
 	// Will dyanmically update the quads later
 	clearQuads();
@@ -298,15 +306,17 @@ void TextQuads::updateResources()
 		return;
 
 
-	D3D11_MAPPED_SUBRESOURCE res;
-	renderer->lockBuffer(vertexBuffer, D3D11_MAP_WRITE_DISCARD, res);
+	// Interleave into CPU memory, then hand the whole run to the device at once
+	const size_t byteSize = numVerts * layout.getVertSize();
+	if ( stagedVerts.size() < byteSize )
+		stagedVerts.resize(byteSize);
 
-	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::Position, numVerts, (float*)vertices.data());
-	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::TextureUV, numVerts, (float*)texUVs.data());
-	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::Color, numVerts, (float*)colors.data());
-	layout.sliceIntoLayout(res.pData, VertexLayout::Attributes::ColorBack, numVerts, (float*)backColors.data());
+	layout.sliceIntoLayout(stagedVerts.data(), VertexLayout::Attributes::Position, numVerts, (float*)vertices.data());
+	layout.sliceIntoLayout(stagedVerts.data(), VertexLayout::Attributes::TextureUV, numVerts, (float*)texUVs.data());
+	layout.sliceIntoLayout(stagedVerts.data(), VertexLayout::Attributes::Color, numVerts, (float*)colors.data());
+	layout.sliceIntoLayout(stagedVerts.data(), VertexLayout::Attributes::ColorBack, numVerts, (float*)backColors.data());
 
-	renderer->releaseBuffer(vertexBuffer);
+	renderer->updateDynamicBuffer(vertexBuffer, stagedVerts.data(), byteSize);
 }
 
 

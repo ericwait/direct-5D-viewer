@@ -42,6 +42,11 @@ static_assert(!std::is_move_assignable<ViewerContext>::value, "ViewerContext mus
 
 namespace
 {
+	// Platform error codes as D3dLib sees them: plain longs (these are the
+	// Windows E_OUTOFMEMORY and E_FAIL HRESULT values), so no OS header is needed.
+	const long hrOutOfMemory = static_cast<long>(0x8007000EUL);
+	const long hrFail = static_cast<long>(0x80004005UL);
+
 	// Records which context it was processed against and replies on that context
 	class TagMessage : public Message
 	{
@@ -259,7 +264,7 @@ TEST_CASE(ViewerContext, HrErrorMessagesAreIsolatedAndTagged)
 	ViewerContext a;
 	ViewerContext b;
 
-	b.addHrErrorMessage(E_OUTOFMEMORY, "Device.cpp", 123456);
+	b.addHrErrorMessage(hrOutOfMemory, "Device.cpp", 123456);
 
 	CHECK(b.msgQueueToMex.hasError());
 	CHECK(!a.msgQueueToMex.hasError());
@@ -267,7 +272,7 @@ TEST_CASE(ViewerContext, HrErrorMessagesAreIsolatedAndTagged)
 
 	RtnMessage err = b.msgQueueToMex.getNextMessage();
 	CHECK_EQ(err.command, std::string("error"));
-	CHECK(contains(err.message, " With val: " + std::to_string(static_cast<long>(E_OUTOFMEMORY))));
+	CHECK(contains(err.message, " With val: " + std::to_string(hrOutOfMemory)));
 	CHECK(contains(err.message, " In file:Device.cpp line 123456"));
 }
 
@@ -279,11 +284,11 @@ TEST_CASE(ViewerContext, ErrorMacrosTargetTheGivenContext)
 
 	sendErrMessage(a, "by reference");
 	sendErrMessage(&b, "by pointer");
-	sendHrErrMessage(b, E_FAIL);
+	sendHrErrMessage(b, hrFail);
 
 	// A null context drops the message instead of crashing
 	sendErrMessage(none, "dropped");
-	sendHrErrMessage(none, E_FAIL);
+	sendHrErrMessage(none, hrFail);
 
 	std::vector<RtnMessage> errorsA = a.msgQueueToMex.flushQueue();
 	std::vector<RtnMessage> errorsB = b.msgQueueToMex.flushQueue();
@@ -294,7 +299,7 @@ TEST_CASE(ViewerContext, ErrorMacrosTargetTheGivenContext)
 
 	REQUIRE(errorsB.size() == 2);
 	CHECK(contains(errorsB[0].message, "by pointer In file:"));
-	CHECK(contains(errorsB[1].message, " With val: " + std::to_string(static_cast<long>(E_FAIL))));
+	CHECK(contains(errorsB[1].message, " With val: " + std::to_string(hrFail)));
 }
 
 // The scene root reports misuse to the viewer it was created for

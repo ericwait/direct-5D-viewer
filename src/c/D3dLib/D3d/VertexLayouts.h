@@ -2,7 +2,9 @@
 
 #include "Global/Vec.h"
 
-#include <d3d11.h>
+#include "Rhi/GpuTypes.h"
+
+#include <cstdint>
 
 #include <vector>
 #include <string>
@@ -51,14 +53,15 @@ public:
 	Types getType(){return layoutType;}
 
 	const std::string& getName();
-	const std::vector<D3D11_INPUT_ELEMENT_DESC>& getLayoutDesc();
+	// Portable description of the layout's vertex shader inputs
+	const std::vector<GpuVertexAttribute>& getLayoutDesc();
 
 private:
 	// Static helpers for different layout types
 	struct Info
 	{
 		std::string name;
-		std::vector<D3D11_INPUT_ELEMENT_DESC> inputLayout;
+		std::vector<GpuVertexAttribute> inputLayout;
 
 		int size;
 		int offsets[Attributes::ATTR_END];
@@ -68,8 +71,6 @@ private:
 
 	static const std::string semantic[Attributes::ATTR_END];
 	static const uint32_t semanticIdx[Attributes::ATTR_END];
-
-	static const DXGI_FORMAT format[Attributes::ATTR_END];
 
 	static const uint32_t elemSize = sizeof(float);
 	static const uint32_t elems[Attributes::ATTR_END];
